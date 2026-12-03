@@ -211,3 +211,5 @@ ol.steps li { margin:6px 0; }
 #instSheet, #leaveSheet { z-index:70; }
 .backbtn { flex:none; display:inline-flex; align-items:center; gap:4px; min-height:44px; padding:8px 14px 8px 10px; border-radius:12px; background:var(--gold); color:var(--dark) !important; font-weight:bold; font-size:17px; text-decoration:none; line-height:1; }
 .backbtn:active { transform:scale(.97); }
+.whois .big { justify-content:flex-start; text-align:left; gap:12px; padding:10px 12px; }
+.whois .pn { font-weight:normal; }

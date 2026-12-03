@@ -200,10 +200,22 @@ function meetBanner() {
 function viewMine(v) {
   const i = C.initials(), m = meeting();
   if (!i) {
-    v.innerHTML = meetBanner() + '<div class="hero"><div class="hic">🔤</div><h2>One thing to set up</h2><p>Actions are matched to people by their initials (like <b>TR</b>). Yours aren’t set yet.</p>' +
-      (C.isAdmin() ? '<button class="big gold" id="setMine" type="button">Set my initials now</button>' : '<p>Ask the President or Secretary to add your initials in <b>Admin › Committee members</b>. Until then you can see every action under <b>All actions</b>.</p>') +
-      '<button class="big line" type="button" data-go="all">📋 See all actions</button></div>';
-    const sm = $('setMine'); if (sm) sm.onclick = () => editPerson(null, { email: C.user.email, access: 'admin' });
+    // this sign-in isn't linked to a person on the committee list (e.g. a club role address such as president@)
+    const people = S.roster.filter(r => r.committee !== false);
+    const role = /^(president|secretary|treasurer|committee|info|ahgpc)@cloudbase\.org\.nz$/i.test(C.user.email);
+    v.innerHTML = meetBanner() + '<div class="hero"><div class="hic">👤</div><h2>Who are you?</h2><p>You’re signed in as <b>' + esc(C.user.email) + '</b>, which isn’t linked to anyone on the committee list, so the app can’t show “your” actions.</p>' +
+      (C.isAdmin() && people.length ? '<p class="muted">Tap your name to link this sign-in to you' + (role ? ' — but this is a club address that passes to the next office-holder, so signing in with your own account is better' : '') + '.</p><div class="whois">' +
+        people.map(r => '<button class="big line" type="button" data-me="' + esc(r.i) + '"><span class="ini">' + esc(r.i) + '</span><span class="pn"><b>' + esc(r.name) + '</b><br><span class="muted">' + esc(r.position || '') + (r.email ? ' · signs in as ' + esc(r.email) : '') + '</span></span></button>').join('') + '</div>'
+        : C.isAdmin() ? '<p>The committee list is empty. Add yourself first.</p>'
+        : '<p>Ask the President or Secretary to link this address to you in <b>Admin › Committee members</b>. Until then you can see every action under <b>All actions</b>.</p>') +
+      '<button class="big gold" id="switchAcc" type="button">Sign in with a different account</button>' +
+      '<button class="big line" type="button" data-go="all">📋 See all actions</button>' + (C.isAdmin() ? '<button class="big line" type="button" id="newMe">I’m not on the list — add me</button>' : '') + '</div>';
+    v.querySelectorAll('[data-me]').forEach(btn => { btn.onclick = async () => {
+      const r = S.roster.find(x => x.i === btn.dataset.me); if (!r) return;
+      if (await save([{ coll: 'access', id: C.user.email, data: { initials: r.i, name: r.name } }, logOp(C.user.email + ' linked to ' + r.i + ' ' + r.name)], '✓ Linked to ' + esc(r.name) + (r.email && r.email !== C.user.email ? '. ' + esc(r.email) + ' still works too.' : ''))) render();
+    }; });
+    $('switchAcc').onclick = async () => { await C.signOut(); toast('Signed out. Sign in with your own account.'); };
+    const nm = $('newMe'); if (nm) nm.onclick = () => editPerson(null, { email: C.user.email, access: 'admin' });
     wireGo(v); return;
   }
   const mine = S.actions.filter(a => H.owns(a.owner, i)), open = mine.filter(H.isOpen);
@@ -482,7 +494,7 @@ function editPerson(i, preset) {
       const ni = $('pI').value.trim().toUpperCase(), name = $('pN').value.trim(), email = $('pE').value.trim().toLowerCase();
       if (!/^[A-Z]{2,4}$/.test(ni)) { $('pErr').textContent = 'Initials: 2 to 4 letters, e.g. TR.'; return; }
       if (!name) { $('pErr').textContent = 'Add their name.'; return; }
-      if (ni !== (r && r.i) && S.roster.some(x => x.i === ni)) { $('pErr').textContent = ni + ' is already used by ' + S.roster.find(x => x.i === ni).name + '.'; return; }
+      if (ni !== (r && r.i) && S.roster.some(x => x.i === ni)) { $('pErr').textContent = ni + ' is already ' + S.roster.find(x => x.i === ni).name + '.' + (!r && preset && preset.email === C.user.email ? ' If that’s you, close this and tap your name on the “Who are you?” screen instead.' : ''); return; }
       if (email && !/^\S+@\S+\.\S+$/.test(email)) { $('pErr').textContent = 'That email doesn’t look right.'; return; }
       if (acc && !email) { $('pErr').textContent = 'Add their email so they can sign in, or choose No sign-in.'; return; }
       if (email && S.roster.some(x => x.email === email && x.i !== (r && r.i))) { $('pErr').textContent = 'That email is already used by ' + S.roster.find(x => x.email === email).name + '.'; return; }
