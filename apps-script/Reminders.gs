@@ -23,6 +23,15 @@ function installTrigger() {
   return 'Daily reminder check installed';
 }
 function testReminders() { return sendReminders(true); }
+/** Reads the hub without sending anything: shows what the next reminder run would do. */
+function checkDatabase() {
+  const S = getDoc_('hub/settings') || {}, acts = list_('actions'), ups = list_('updates'), people = list_('roster').filter(r => r.i && r.committee !== false);
+  const m = String(S.nextMeetingDate || '').slice(0, 7), done = {}; ups.forEach(u => { if (u.m === m) done[u.a] = true; });
+  const open = acts.filter(a => a.status !== 'Done' && a.status !== 'Closed');
+  const lines = people.map(p => { const mine = open.filter(a => owns_(a.owner, p.i)); return p.i + ' ' + mine.filter(a => !done[a.id]).length + '/' + mine.length + (p.email ? '' : ' (no email)'); });
+  const msg = 'Next meeting ' + S.nextMeetingDate + ' · ' + acts.length + ' actions (' + open.length + ' open) · ' + ups.length + ' updates · to update: ' + lines.join(', ');
+  console.log(msg); return msg;
+}
 
 function sendReminders(test) {
   test = test === true;
