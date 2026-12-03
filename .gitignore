@@ -1,0 +1,9 @@
+# test screenshots and downloads can hold committee data — never commit them
+test/out/
+__pycache__/
+*.pyc
+# private files (contact lists, meeting files, backups) stay off GitHub
+private/
+PRIVATE*
+AHGPC_Meeting_*.json
+AHGPC committee backup*.json
