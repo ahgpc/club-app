@@ -426,6 +426,8 @@ function viewAdmin(v) {
     '<label class="big line filebtn">⬇ Put app updates into a meeting file (before the meeting)<input type="file" id="mrgF" accept=".json,application/json"></label>' +
     '<div class="two"><button class="big line" id="xlsx" type="button">📊 Action tracker (Excel)</button><button class="big line" id="bak" type="button">💾 Full backup</button></div>' +
     '<label class="big line filebtn">♻ Restore from a backup<input type="file" id="resF" accept=".json,application/json"></label></div>';
+  h += '<h3 class="sec">Site Monitor contacts</h3><div class="card"><p class="muted" style="margin-top:0">Phone numbers and emails for Site Monitors are kept out of the public app. Load the private contacts file here; only signed-in Site Monitors and the committee can see them.</p>' +
+    '<label class="big line filebtn">📇 Load the private contacts file<input type="file" id="conF" accept=".json,application/json"></label></div>';
   h += '<h3 class="sec">Recent changes</h3><div class="card log">' + (S.log.map(l => '<div><span class="muted">' + esc(new Date(l.at).toLocaleString('en-NZ', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })) + ' · ' + esc(l.by) + '</span><br>' + esc(l.what) + '</div>').join('') || '<div class="muted">Nothing yet.</div>') + '</div>';
   v.innerHTML = h;
   $('aMeet').onclick = editMeeting; $('aAdd').onclick = () => editAction(null); $('aPerson').onclick = () => editPerson(null); $('aNote').onclick = () => editNote(null);
@@ -433,6 +435,7 @@ function viewAdmin(v) {
   $('impF').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importFile(f); };
   $('mrgF').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) mergeFile(f); };
   $('resF').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importFile(f); };
+  $('conF').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadContacts(f); };
   $('xlsx').onclick = tracker; $('bak').onclick = backup;
   wireGo(v);
 }
@@ -527,6 +530,22 @@ async function importFile(file) {
       $('impGo').disabled = true; $('impGo').textContent = 'Bringing it in…';
       try { await runOps([...plan.ops, logOp('Brought in ' + file.name + ': ' + c.added + ' new, ' + c.changed + ' updated actions')], '✓ ' + esc(H.mLabel(plan.meeting)) + ' meeting brought in'); closeSheet(); }
       catch (e) { $('impGo').disabled = false; $('impGo').textContent = 'Bring it in'; toast('⚠ Not saved: ' + esc(e.code || e.message), 7000); }
+    };
+  });
+}
+async function loadContacts(file) {
+  let j; try { j = await readJson(file); } catch (e) { toast('⚠ ' + esc(e.message), 6000); return; }
+  if (!j || typeof j.monitors !== 'object') { toast('⚠ That isn’t the Site Monitor contacts file.', 6000); return; }
+  const packs = j.packs || {}, names = Object.keys(packs);
+  openSheet('Site Monitor contacts', '<p><b>' + esc(file.name) + '</b></p><ul class="plan"><li><b>' + Object.keys(j.monitors).length + '</b> Site Monitor phone numbers for the site list</li><li><b>' + names.length + '</b> site packs with contact details: ' + esc(names.join(', ')) + '</li></ul>' +
+    '<div class="note">These replace the contact details the team sees. Site packs already changed by a Site Monitor in the app keep their other details; only these sites’ packs are replaced.</div>' +
+    '<button class="big gold" id="cGo" type="button">Load contacts</button><button class="big line" id="cNo" type="button">Cancel</button>', () => {
+    $('cNo').onclick = () => closeSheet();
+    $('cGo').onclick = async () => {
+      const ops = [{ coll: 'packs', id: '_contacts', data: { name: '_contacts', pack: JSON.stringify({ monitors: j.monitors }) } },
+        ...names.map(n => ({ coll: 'packs', id: C.siteId(n), data: { name: n, pack: JSON.stringify(packs[n]) } })), logOp('Loaded Site Monitor contacts (' + Object.keys(j.monitors).length + ' monitors, ' + names.length + ' packs)')];
+      $('cGo').disabled = true;
+      try { await runOps(ops, '✓ Contacts loaded for the team'); closeSheet(); } catch (e) { $('cGo').disabled = false; toast('⚠ Not saved: ' + esc(e.code || e.message), 7000); }
     };
   });
 }

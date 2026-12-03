@@ -350,6 +350,14 @@ with sync_playwright() as p:
     c.click('[data-tab=meet]'); c.wait_for_timeout(1200)
     check('committee member sees the checked summary', 'Checked by TR' in c.inner_text('#view'))
     t.screenshot(path=f'{OUT}/hub-meetings-laptop.png', full_page=True)
+    # private Site Monitor contacts file (made-up numbers)
+    cf = os.path.join(OUT, 'contacts-test.json'); json.dump({'monitors': {'Glover Park': 'Scott Arrell 021 555 0001'}, 'packs': {'Te Arai Point': {'sm': 'Tony Seaman', 'sm_ph': '021 555 0002', 'con': [['Tony Seaman', '021 555 0002', '']]}}}, open(cf, 'w'))
+    t.click('[data-tab=admin]'); t.wait_for_timeout(300)
+    with t.expect_file_chooser() as fc: t.click('label:has(#conF)')
+    fc.value.set_files(cf); t.wait_for_timeout(500)
+    check('contacts file: preview before loading', 'Site Monitor phone numbers' in t.inner_text('#shBody'))
+    t.click('#cGo'); t.wait_for_timeout(1500)
+    check('contacts file loaded for the team only', '021 555 0001' in DB['packs'].get('_contacts', {}).get('pack', '') and '021 555 0002' in DB['packs'].get('te-arai-point', {}).get('pack', ''))
     # Meeting Hub file round trip
     t.click('[data-tab=admin]'); t.wait_for_timeout(300)
     with t.expect_download() as d:
