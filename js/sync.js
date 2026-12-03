@@ -125,7 +125,7 @@ const orig = W.store;
 W.store = function (k, v) {
   const r = orig(k, v);
   // a wiped device copy ('null') is never sent: the club's shared copy must not be replaced by the built-in starter plan
-  if (v !== undefined && v !== 'null' && !applying && C.mode !== 'local' && k.indexOf(PRE) === 0 && !LOCAL.has(k)) {
+  if (v !== undefined && v !== 'null' && !applying && !W.AUTO_STORE && C.mode !== 'local' && k.indexOf(PRE) === 0 && !LOCAL.has(k)) {
     if (k === PRE + 'people') schedule('people', pushPeople, 800);
     else schedule('site:' + k.slice(PRE.length), () => pushSite(k.slice(PRE.length)));
   }

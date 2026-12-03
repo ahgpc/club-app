@@ -712,7 +712,8 @@ function selectSite(v, ll){
   $('pdir').value = saved ? saved.dir||'' : '';
   nextId = state.features.reduce(function(m,f){return Math.max(m,f.id);},0)+1;
   state.pack = fixPack(clone((saved && saved.pack) || (seed && seed.pack) || defaultPack()));
-  if(seed && seed.pack && saved && saved.pack && mergePack(seed.pack, true)) store(siteKey(), JSON.stringify(Object.assign(saved,{pack:state.pack})));   // club details fill any empty boxes
+  // club details fill any empty boxes; an automatic fill is kept on this device and is not sent to the team as if someone had edited the site
+  if(seed && seed.pack && saved && saved.pack && mergePack(seed.pack, true)){ window.AUTO_STORE=1; try{ store(siteKey(), JSON.stringify(Object.assign(saved,{pack:state.pack}))); } finally{ window.AUTO_STORE=0; } }
   autoMap(); render(); showViews(); pkRender();
 }
 
