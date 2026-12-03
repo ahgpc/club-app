@@ -43,8 +43,15 @@ async function firebaseBackend() {
   Object.assign(C, {
     async signInGoogle() {
       const p = new U.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
+      // a pop-up, not a redirect: on ahgpc.github.io the browser keeps Google's sign-in page and the app apart, so a redirect never finishes
       try { await U.signInWithPopup(auth, p); }
-      catch (e) { if (/popup-blocked|operation-not-supported|cancelled-popup/.test(e.code || '')) await U.signInWithRedirect(auth, p); else throw e; }
+      catch (e) {
+        const c = e.code || '';
+        if (/popup-blocked/.test(c)) throw new Error('your browser blocked the Google window. Allow pop-ups for this site, or use “Email me a sign-in link”.');
+        if (/popup-closed|cancelled-popup/.test(c)) throw new Error('the Google window was closed before it finished. Try again.');
+        if (/operation-not-supported|web-storage/.test(c)) throw new Error('this browser can’t open Google sign-in here. Use “Email me a sign-in link”.');
+        throw e;
+      }
     },
     async sendLink(email) { await U.sendSignInLinkToEmail(auth, email, { url: location.href.split('#')[0].split('?')[0], handleCodeInApp: true }); localStorage.setItem('ahgpc-link-email', email); },
     async completeLink() {
