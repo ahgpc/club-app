@@ -124,16 +124,19 @@ function contacts(str) {
 const orig = W.store;
 W.store = function (k, v) {
   const r = orig(k, v);
-  if (v !== undefined && !applying && C.mode !== 'local' && k.indexOf(PRE) === 0 && !LOCAL.has(k)) {
+  // a wiped device copy ('null') is never sent: the club's shared copy must not be replaced by the built-in starter plan
+  if (v !== undefined && v !== 'null' && !applying && C.mode !== 'local' && k.indexOf(PRE) === 0 && !LOCAL.has(k)) {
     if (k === PRE + 'people') schedule('people', pushPeople, 800);
     else schedule('site:' + k.slice(PRE.length), () => pushSite(k.slice(PRE.length)));
   }
   return r;
 };
 const sel = $('site'); if (sel) sel.addEventListener('change', () => setTimeout(paintChip, 50));
-paintChip();
+// tell the builder its changes are shared through the club's cloud (hides the old 'kept on this device' notes)
+const cloudOn = () => { W.CLOUD_SYNC = C.mode !== 'local'; if (W.seedNote && W.state && W.state.site) W.seedNote(); };
+cloudOn(); paintChip();
 await C.ready;
-paintChip();
+cloudOn(); paintChip();
 if (C.mode !== 'local') {
   let unP = null, unK = null;
   C.watch('sites', list => list.forEach(d => apply(d.name || nameOf[d.id], 'markup', d.markup)));
@@ -147,6 +150,7 @@ if (C.mode !== 'local') {
       unP = C.watch('people', applyPeople);
     }
     paintChip();
+    try { if (W.peopleRender && $('pkpeople')) W.peopleRender(); } catch (e) {}
   };
   team(); C.on('auth', team);
 }

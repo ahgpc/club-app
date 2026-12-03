@@ -228,7 +228,7 @@
       </section>
       <section data-tab="pack">
       <h2>6 · Site pack</h2>
-      <div class="hint">Fill in the site details once. The builder then makes the complete pack — Site Annex, quick reference card, SM-01 to SM-05, plans and the club safety plan — as fillable PDFs, ready to share. Saved with the markup on this device and in the markup file.</div>
+      <div class="hint">Fill in the site details once. The builder then makes the complete pack — Site Annex, quick reference card, SM-01 to SM-05, plans and the club safety plan — as fillable PDFs, ready to share. Saved with the markup (shared with the club team when you are signed in) and in the markup file.</div>
       <div class="btns"><button class="btn ghost" id="pkfill" type="button">Fill GPS &amp; areas from the map</button><button class="btn ghost" id="pkopen" type="button">Open all sections</button><button class="btn ghost" id="pkload" type="button">Load site details file</button><button class="btn ghost" id="pksave" type="button">Save site details file</button><input type="file" id="pkfile" accept=".json" style="display:none"></div>
       <div id="pkform"></div>
       <div class="card" id="pkmiss"></div>
@@ -634,7 +634,8 @@ var nextId = 1;
 function siteKey(){ return 'ahgpc-siteplan:' + (state.site ? state.site.name : 'custom'); }
 function seedNote(){
   var e=$('seednote'), seed=state.site && SEEDS[state.site.name];
-  if(!seed){ e.style.display='none'; return; }
+  // in the club app the shared copy lives in the club's cloud: the status chip says where changes go, and there is no starter plan to reset to
+  if(!seed || window.CLOUD_SYNC){ e.style.display='none'; return; }
   var own=null; try{ own=JSON.parse(store(siteKey())||'null'); }catch(x){}
   e.style.display='block';
   e.innerHTML = own ? '<b>Club plan:</b> you have your own changes on this device. <a href="#" id="reseed">Reset to the club plan</a>'
@@ -1817,7 +1818,8 @@ function setK(k, v){ var p=state.pack, m;
   savePack(); }
 var pkT=null;
 function savePack(){ clearTimeout(pkT); pkT=setTimeout(function(){ persist(); pkCheck(); }, 250); }
-// ---------------------------------------------------------------- people list (kept on this device only) and tool competency
+// ---------------------------------------------------------------- people list and tool competency (shared with the signed-in team in the club app; otherwise on this device)
+function teamShared(){ return !!(window.CLOUD_SYNC && window.AHGPC && AHGPC.isTeam()); }
 var TOOLCOLS=[['ts02','Brushcutter','TS-02'],['ts03','Chainsaw','TS-03'],['ts04','Hedge trimmer','TS-04'],['ts05','Pole saw','TS-05']];
 var LEVELS=[['','—'],['L','L · Learner'],['S','S · Supervised'],['I','I · Independent'],['T','T · Trainer']];
 function loadPeople(){ try{ return JSON.parse(store('ahgpc-siteplan:people')||'[]'); }catch(e){ return []; } }
@@ -1843,7 +1845,7 @@ function parseCSV(t){ var lines=t.split(/\r?\n/).filter(function(l){ return l.tr
 function importPeopleFile(file){
   var isX=/\.xlsx?$/i.test(file.name), r=new FileReader();
   r.onload=function(){
-    var go=function(rows){ var res=addPeople(rowsToPeople(rows)); peopleRender(); toast(res[0]+' people added'+(res[1]?', '+res[1]+' updated':'')+'. Saved on this device.'); };
+    var go=function(rows){ var res=addPeople(rowsToPeople(rows)); peopleRender(); toast(res[0]+' people added'+(res[1]?', '+res[1]+' updated':'')+(teamShared()?'. Shared with the club team.':'. Saved on this device.')); };
     if(isX){ (window.XLSX ? Promise.resolve() : loadScript('lib/xlsx.bundle.js')).then(function(){
         var wb=XLSX.read(new Uint8Array(r.result),{type:'array'}); go(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''})); }, function(e){ toast(e.message); }); }
     else { try{ var d=JSON.parse(r.result); if(d.people){ d.people.forEach(function(x){ var ex=personByName(x.name); if(ex){ Object.assign(ex, x, {lv:Object.assign({}, ex.lv, x.lv)}); } else PEOPLE.push(x); }); savePeople(); peopleRender(); toast('People list loaded.'); return; } }catch(e){}
@@ -1855,7 +1857,7 @@ function peopleRender(){
   var box=$('pkpeople'); if(!box || !state.pack) return;
   var p=state.pack; p.crew=p.crew||[];
   var crew=p.crew.map(personByName).filter(Boolean), today=new Date().toISOString().slice(0,10);
-  var h='<div class="hint">Club people list: <b>'+PEOPLE.length+'</b> people, kept on this device only (not in the website file). '+
+  var h='<div class="hint">Club people list: <b>'+PEOPLE.length+'</b> people, '+(teamShared()?'shared with the signed-in club team (never in the public app)':'kept on this device only (not in the website file)')+'. '+
     '<a href="#" id="ppimp">Import member list</a> (Excel or CSV) · <a href="#" id="ppadd">Add a person</a> · <a href="#" id="ppsave">Save list</a> · <a href="#" id="ppload">Load list</a></div>'+
     '<input type="file" id="ppfile" accept=".xlsx,.xls,.csv,.json" style="display:none">';
   h+='<label class="f">Who is coming ('+crew.length+' selected)</label><input type="text" id="ppfind" placeholder="Type a name to find them…" value="'+esc(pkFind)+'">';
