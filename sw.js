@@ -1,6 +1,6 @@
 // AHGPC Club App — works with no signal. Pages and tools are kept on the phone; map pieces and data have their own stores.
 // Change VERSION whenever any file changes so phones pick up the new copy.
-const VERSION = 'ahgpc-app-1.2.1';
+const VERSION = 'ahgpc-app-1.2.2';
 const SHELL = [
   './',
   'index.html',
@@ -22,6 +22,7 @@ const SHELL = [
   'js/hub-core.js',
   'js/committee.js',
   'js/nav.js',
+  'js/update.js',
   'lib/leaflet/leaflet.js',
   'lib/leaflet/leaflet.css',
   'lib/qrcode.js',
@@ -44,7 +45,8 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url); if (url.origin !== location.origin) return;
   // pages: the newest copy when online, the saved copy when not
   if (req.mode === 'navigate' || /\.html$|\/$/.test(url.pathname)) {
-    e.respondWith(fetch(req).then(r => { if (r.ok) { const cp = r.clone(); caches.open(VERSION).then(c => c.put(req, cp)); return r; } return caches.match(req, { ignoreSearch: true }).then(c => c || r); })
+    // ask the server every time (the web host's own cache can otherwise hand out a page up to 10 minutes old)
+    e.respondWith(fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })).then(r => { if (r.ok) { const cp = r.clone(); caches.open(VERSION).then(c => c.put(req, cp)); return r; } return caches.match(req, { ignoreSearch: true }).then(c => c || r); })
       .catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html'))));
     return;
   }

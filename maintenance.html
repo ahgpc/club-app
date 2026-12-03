@@ -2095,6 +2095,6 @@ if(!STORE_OK) setTimeout(function(){ toast('Heads up: this page cannot save your
 </script>
 <script type="module" src="js/sync.js"></script>
 <script type="module">import { initPage } from './js/nav.js'; initPage();</script>
-<script>if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(function(){});</script>
+<script type="module" src="js/update.js"></script>
 </body>
 </html>

@@ -1603,7 +1603,7 @@ async function initMaps(leafletMap) {
   MAP.on('moveend', () => { if (!MAP || SETS[S.set.base].online) return; const c = MAP.getCenter(); if (!inNZ(c.lat, c.lng)) { setBase('osm'); toast('Outside New Zealand — showing OpenStreetMap (needs internet; it can\'t be saved for offline use).', 7000); } });
   if (staleMaps().length) setTimeout(() => toast('Some saved maps are over 6 months old — refresh them in ⬇️ Save maps.', 6000), 2500);
   // installable app: keep working with no internet (only when hosted at its own https address)
-  if ('serviceWorker' in navigator && location.protocol === 'https:' && !FRAMED && !/googleusercontent|sites\.google/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !FRAMED && !/googleusercontent|sites\.google/.test(location.hostname)) import('./js/update.js').catch(() => {});
 }
 
 const map = L.map('map', { zoomControl: false }).setView([-36.85, 174.80], 9);

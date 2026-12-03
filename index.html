@@ -214,7 +214,7 @@ if (!standalone()) {
   if (how !== 'back_forward' && !fromApp) setTimeout(showInstall, 700);
 }
 $('installBtn').onclick = showInstall;
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+import './js/update.js';
 
 // ---------------------------------------------------------------- committee: how many of my actions still need an update
 let comW = [], comD = { actions: null, updates: null, hub: null };
