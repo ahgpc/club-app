@@ -3,6 +3,7 @@
 import C from './cloud.js';
 import { APP } from './config.js';
 import * as H from './hub-core.js';
+import * as Nav from './nav.js';
 const { esc, STATUSES } = H;
 const $ = id => document.getElementById(id);
 const ST_IC = { Open: '○', 'In progress': '▶', Blocked: '⛔', Done: '✓', Closed: '■' };
@@ -56,21 +57,21 @@ function download(name, data, type) {
 }
 function loadScript(src) { return new Promise((res, rej) => { if (document.querySelector('script[src="' + src + '"]')) return res(); const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Could not load ' + src)); document.head.appendChild(s); }); }
 
-/* ---------------------------------------------------------------- sheets (pop-ups); the phone's back button closes them */
+/* ---------------------------------------------------------------- sheets (pop-ups); the phone's Back button closes them (js/nav.js) */
 let sheetOpen = false;
 function openSheet(title, html, mount) {
   $('shTitle').textContent = title; $('shBody').innerHTML = html; $('veil').style.display = 'block'; $('sheet').style.display = 'flex';
   document.body.classList.add('noscroll'); $('shBody').scrollTop = 0;
-  if (!sheetOpen) { sheetOpen = true; history.pushState({ sheet: 1 }, ''); }
+  if (!sheetOpen) { sheetOpen = true; Nav.open('sheet', () => closeSheet(true)); }
   if (mount) mount($('shBody'));
 }
 function closeSheet(fromPop) {
   if (!sheetOpen) return; sheetOpen = false;
   $('veil').style.display = 'none'; $('sheet').style.display = 'none'; $('shBody').innerHTML = ''; document.body.classList.remove('noscroll');
-  if (!fromPop && history.state && history.state.sheet) history.back();
+  if (!fromPop) Nav.closed('sheet');
   if (S.deferred) { S.deferred = false; render(); }
 }
-addEventListener('popstate', () => { if (sheetOpen) closeSheet(true); });
+Nav.initPage();   // Back (on screen or the phone's) returns to the club app home; pop-ups close first
 $('shClose').onclick = () => closeSheet(); $('veil').onclick = () => closeSheet();
 // a "tap again to confirm" button instead of browser pop-ups
 function armed(btn, label, fn) {

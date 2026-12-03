@@ -1,6 +1,6 @@
 // AHGPC Club App — works with no signal. Pages and tools are kept on the phone; map pieces and data have their own stores.
 // Change VERSION whenever any file changes so phones pick up the new copy.
-const VERSION = 'ahgpc-app-1.1.2';
+const VERSION = 'ahgpc-app-1.2.0';
 const SHELL = [
   './',
   'index.html',
@@ -21,6 +21,7 @@ const SHELL = [
   'js/firebase-config.js',
   'js/hub-core.js',
   'js/committee.js',
+  'js/nav.js',
   'lib/leaflet/leaflet.js',
   'lib/leaflet/leaflet.css',
   'lib/qrcode.js',

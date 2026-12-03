@@ -202,3 +202,12 @@ ul.plan { font-size:16px; line-height:1.5; padding-left:20px; }
 #toast { font-size:16px; padding:14px 18px; bottom:calc(20px + env(safe-area-inset-bottom)); text-align:center; }
 @media (max-width:700px) { body.hastabs #toast { bottom:calc(84px + env(safe-area-inset-bottom)); } }
 .or { margin:16px 0 10px; }
+/* install and leave pop-ups, Back buttons */
+.instic { display:flex; gap:12px; align-items:center; margin-bottom:6px; }
+.instic img { width:56px; height:56px; border-radius:12px; border:1px solid var(--line); background:#fff; flex:none; }
+ol.steps { padding-left:22px; font-size:16px; line-height:1.5; margin:8px 0; }
+ol.steps li { margin:6px 0; }
+.kbd { display:inline-block; min-width:24px; text-align:center; border:1px solid #bbb; border-radius:6px; padding:0 5px; background:#f6f6f6; font-weight:bold; }
+#instSheet, #leaveSheet { z-index:70; }
+.backbtn { flex:none; display:inline-flex; align-items:center; gap:4px; min-height:44px; padding:8px 14px 8px 10px; border-radius:12px; background:var(--gold); color:var(--dark) !important; font-weight:bold; font-size:17px; text-decoration:none; line-height:1; }
+.backbtn:active { transform:scale(.97); }

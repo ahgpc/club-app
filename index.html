@@ -11,6 +11,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="css/app.css">
+<script>window.__bip = null; addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__bip = e; dispatchEvent(new Event('ahgpc-bip')); });</script>
 </head>
 <body>
 <header class="top">
@@ -45,7 +46,7 @@
   </div>
 
   <div id="installBox" style="display:none">
-    <h3 class="sec">Put the app on your phone</h3>
+    <h3 class="sec">Install the club app</h3>
     <div class="card row"><span style="flex:1" id="installText">Install the club app so it opens from your home screen and works with no signal.</span><button class="btn" id="installBtn" type="button">Install</button></div>
   </div>
 
@@ -81,19 +82,44 @@
   <div class="hd"><b>Your account</b><button type="button" data-close>✕</button></div>
   <div class="bd" id="acctBody"></div>
 </div>
+<div class="sheet" id="instSheet" role="dialog" aria-modal="true" aria-labelledby="instTitle">
+  <div class="hd"><b id="instTitle">Install the club app</b><button type="button" data-close aria-label="Close">✕</button></div>
+  <div class="bd">
+    <div class="instic"><img src="icon-192.png" alt=""><div><b>AHGPC Club App</b><br><span class="muted">Flying sites map · site maintenance · committee hub</span></div></div>
+    <p id="instWhy">Install it once and it opens from your home screen like any other app, works at the hill with no signal, and stays signed in.</p>
+    <div id="instHow"></div>
+    <button class="big gold" id="instGo" type="button">📲 Install now</button>
+    <button class="big line" id="instLater" type="button">Not now</button>
+  </div>
+</div>
+<div class="sheet" id="leaveSheet" role="dialog" aria-modal="true" aria-labelledby="leaveTitle">
+  <div class="hd"><b id="leaveTitle">Leave the club app?</b></div>
+  <div class="bd"><p>You’re on the home screen. Going back again will close the club app.</p>
+    <button class="big gold" id="leaveStay" type="button">Stay in the app</button>
+    <button class="big line" id="leaveGo" type="button">Leave</button></div>
+</div>
 <div id="toast"></div>
 
 <script type="module">
 import C from './js/cloud.js';
 import { APP, CLUB_DOMAIN } from './js/config.js';
 import * as H from './js/hub-core.js';
+import * as Nav from './js/nav.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const toast = t => { const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 3500); };
 $('ver').textContent = APP.name + ' ' + APP.version;
-function open(id) { $('veil').style.display = 'block'; $(id).style.display = 'block'; }
-function closeAll() { $('veil').style.display = 'none'; document.querySelectorAll('.sheet').forEach(s => s.style.display = 'none'); }
-$('veil').onclick = closeAll; document.querySelectorAll('[data-close]').forEach(b => b.onclick = closeAll);
+// pop-ups: the phone's Back button closes them one at a time (js/nav.js)
+const shown = () => [...document.querySelectorAll('.sheet')].filter(s => s.style.display === 'block');
+function show(id) { $('veil').style.display = 'block'; $(id).style.display = 'block'; }
+function hide(id) { $(id).style.display = 'none'; if (!shown().length) $('veil').style.display = 'none'; }
+function open(id) { if ($(id).style.display === 'block') return; show(id); Nav.open(id, () => hide(id)); }
+function closeAll() { shown().forEach(s => { hide(s.id); if (Nav.isOpen(s.id)) Nav.closed(s.id); }); }
+$('veil').onclick = () => { if (!shown().some(s => s.id === 'leaveSheet')) closeAll(); }; document.querySelectorAll('[data-close]').forEach(b => b.onclick = closeAll);
+// Back on the home screen asks before leaving
+Nav.initHome(() => show('leaveSheet'));
+$('leaveStay').onclick = () => hide('leaveSheet');
+$('leaveGo').onclick = () => { hide('leaveSheet'); Nav.leave(); };
 
 let SITES = [];
 fetch('data/sites.json').then(r => r.json()).then(s => { SITES = s; renderAdmin(); }).catch(() => {});
@@ -153,12 +179,41 @@ $('addAcc').onclick = async () => {
   catch (e) { toast('Could not add: ' + (e.code || e.message)); }
 };
 
-// ---------------------------------------------------------------- install on a phone
-let deferred = null;
-const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; if (!standalone) $('installBox').style.display = 'block'; });
-if (!standalone && /iphone|ipad|ipod/i.test(navigator.userAgent)) { $('installBox').style.display = 'block'; $('installText').innerHTML = 'On iPhone: tap <b>Share</b> <span style="font-size:16px">⎋</span> then <b>Add to Home Screen</b>.'; $('installBtn').style.display = 'none'; }
-$('installBtn').onclick = async () => { if (!deferred) { toast('Use your browser menu › Install app / Add to Home screen.'); return; } deferred.prompt(); await deferred.userChoice; deferred = null; $('installBox').style.display = 'none'; };
+// ---------------------------------------------------------------- install on a phone or computer
+// The install pop-up comes up every time the app is opened in a browser (not once installed). Where the browser offers
+// its own install (Chrome, Edge, Android) the Install now button does it in one tap; otherwise the steps are shown.
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const ua = navigator.userAgent, isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/.test(ua), phone = isIOS || isAndroid;
+const iosSafari = isIOS && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua), firefox = /Firefox\//.test(ua) && !isAndroid, macSafari = !isIOS && /Macintosh/.test(ua) && /Safari\//.test(ua) && !/Chrome|Edg\//.test(ua);
+function instHow() {
+  if (window.__bip) return '<p>Tap <b>Install now</b>. It takes a few seconds.</p>';
+  if (isIOS) return '<ol class="steps"><li>Tap the <b>Share</b> button <span class="kbd">⬆︎</span> ' + (iosSafari ? 'at the bottom of Safari' : 'in the address bar') + '.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>. The club app appears on your home screen.</li></ol>' + (iosSafari ? '' : '<p class="muted">Don’t see it? Open this page in Safari and try again.</p>');
+  if (isAndroid) return '<ol class="steps"><li>Tap the browser menu <span class="kbd">⋮</span> (top right).</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li><li>Tap <b>Install</b>.</li></ol>';
+  if (macSafari) return '<ol class="steps"><li>In Safari, open the <b>File</b> menu.</li><li>Choose <b>Add to Dock…</b> and click <b>Add</b>.</li></ol>';
+  if (firefox) return '<p>Firefox can’t install web apps. Open <b>ahgpc.github.io/club-app</b> in <b>Chrome</b> or <b>Edge</b> and install it from there.</p>';
+  return '<ol class="steps"><li>Click the install icon <span class="kbd">⊕</span> at the right-hand end of the address bar, or open the browser menu <span class="kbd">⋮</span> and choose <b>Install AHGPC Club App</b> (in Chrome: <b>Cast, save and share › Install page as app</b>; in Edge: <b>Apps › Install this site as an app</b>).</li><li>Click <b>Install</b>. It opens in its own window and sits in the Start menu or Dock.</li></ol>';
+}
+function paintInstall() {
+  $('instTitle').textContent = 'Install the club app' + (phone ? ' on your phone' : ' on this computer');
+  $('instHow').innerHTML = instHow();
+  $('instGo').style.display = window.__bip ? '' : 'none';
+  $('instLater').textContent = window.__bip ? 'Not now' : 'Done';
+}
+function showInstall() { if (standalone()) return; paintInstall(); open('instSheet'); }
+$('instGo').onclick = async () => { const p = window.__bip; if (!p) return; window.__bip = null; p.prompt(); const r = await p.userChoice; closeAll(); if (r.outcome !== 'accepted') toast('No problem — it will ask again next time.'); };
+$('instLater').onclick = closeAll;
+addEventListener('ahgpc-bip', () => { if ($('instSheet').style.display === 'block') paintInstall(); if (!standalone()) $('installBox').style.display = 'block'; });
+addEventListener('appinstalled', () => { window.__bip = null; closeAll(); $('installBox').style.display = 'none'; toast('Installed. Open the club app from your home screen from now on.'); });
+// every time the app is opened (or reloaded) in a browser — but not when coming back to it from the map or another page of the app
+if (!standalone()) {
+  $('installBox').style.display = 'block';
+  $('installText').innerHTML = 'Install the club app so it opens from your ' + (phone ? 'home screen' : 'Start menu or Dock') + ' and works with no signal.';
+  const how = ((performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || {}).type;
+  let fromApp = false; try { const r = new URL(document.referrer); fromApp = r.origin === location.origin && !/\/(index\.html)?$/.test(r.pathname); } catch (e) {}
+  if (how !== 'back_forward' && !fromApp) setTimeout(showInstall, 700);
+}
+$('installBtn').onclick = showInstall;
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // ---------------------------------------------------------------- committee: how many of my actions still need an update
