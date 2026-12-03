@@ -1,0 +1,395 @@
+"""Headless tests for the AHGPC Club App (python3 test/run_tests.py).
+Serves the app at https://app.test/ from this folder, stands in for Firebase with an in-memory database that applies
+the same permissions as firestore.rules, and checks the pages on a laptop and a phone, packs, and live sharing between people."""
+import json, os, re, sys, base64, struct, zlib
+from urllib.parse import urlparse, unquote
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, 'test', 'out'); os.makedirs(OUT, exist_ok=True)
+def png(rgb):
+    raw = b''.join(b'\x00' + bytes(rgb) * 256 for _ in range(256))
+    c = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+    return b'\x89PNG\r\n\x1a\n' + c(b'IHDR', struct.pack('>IIBBBBB', 256, 256, 8, 2, 0, 0, 0)) + c(b'IDAT', zlib.compress(raw)) + c(b'IEND', b'')
+TILE = png((92, 140, 82))
+TYPES = {'.html': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png',
+         '.pdf': 'application/pdf', '.webmanifest': 'application/manifest+json'}
+
+DB = {'access': {'tony@cloudbase.org.nz': {'role': 'admin', 'sites': []}, 'robbo@example.com': {'role': 'monitor', 'sites': ['te-arai-point']},
+                 'sam@example.com': {'role': 'committee', 'sites': []}}, 'sites': {}, 'packs': {}, 'people': {},
+      'actions': {}, 'updates': {}, 'roster': {}, 'hub': {}, 'decisions': {}, 'further': {}, 'incidents': {}, 'notes': {}, 'log': {}}
+STAT = ['Open', 'In progress', 'Blocked', 'Done', 'Closed']
+COMMITTEE_COLLS = ('actions', 'updates', 'roster', 'hub', 'decisions', 'further', 'incidents', 'notes')
+def acc(who, db=None): return (db or DB)['access'].get(who) if who else None
+def role(who, db=None): a = acc(who, db); return a['role'] if a else ''
+def can_site(who, sid): r = role(who); return r in ('admin', 'committee') or (r == 'monitor' and sid in acc(who).get('sites', []))
+def team(who): return role(who) in ('admin', 'committee', 'monitor')
+def committee(who, db=None): return role(who, db) in ('admin', 'committee')
+def initials(who, db=None): a = acc(who, db); return a.get('initials', '') if a and committee(who, db) and isinstance(a.get('initials'), str) else ''
+def owns(who, owner, db=None):     # mirrors owns() in firestore.rules
+    if not committee(who, db) or not isinstance(owner, str): return False
+    if re.match(r'^ *(all|committee)([^a-z].*)?$', owner.lower()): return True
+    i = initials(who, db); return bool(i) and i in re.split(r'[^A-Z]+', owner.upper())
+def txt(d, k, n): return k not in d or (isinstance(d[k], str) and len(d[k]) <= n)
+def valid_action(d): return isinstance(d.get('text'), str) and 0 < len(d['text']) <= 4000 and d.get('status') in STAT and all(txt(d, k, n) for k, n in (('owner', 200), ('closeNote', 4000), ('lastNote', 4000), ('due', 20), ('dueNote', 200), ('item', 500)))
+def outcome_ok(d): return d.get('status') not in ('Done', 'Closed') or (isinstance(d.get('closeNote'), str) and d['closeNote'].strip() != '')
+def affected(old, new): return {k for k in set(old) | set(new) if old.get(k, object()) != new.get(k, object())}
+def ok_role(d): return d.get('role') in ('admin', 'committee', 'monitor') and isinstance(d.get('sites', []), list) and ('initials' not in d or (isinstance(d['initials'], str) and re.match(r'^[A-Z]{0,4}$', d['initials'])))
+def may_read(coll, who):
+    if coll == 'sites': return True
+    if coll == 'access' or coll == 'log': return role(who) == 'admin'
+    if coll in ('packs', 'people'): return team(who)
+    if coll in COMMITTEE_COLLS: return committee(who)
+    return False
+def may_get(coll, sid, who):
+    if coll == 'access': return sid == who or role(who) == 'admin'
+    return may_read(coll, who)
+def may_write(coll, sid, who, old, new):   # new is None for a delete; mirrors firestore.rules
+    adm = role(who) == 'admin'
+    if coll == 'access': return (adm and sid != who) if new is None else (adm and ok_role(new))
+    if coll == 'sites': return adm if new is None else can_site(who, sid)
+    if coll == 'packs': return adm if new is None else can_site(who, sid)
+    if coll == 'people': return committee(who) if new is None else team(who)
+    if coll == 'actions':
+        if new is None: return adm
+        if old is None: return adm and valid_action(new)
+        return (adm and valid_action(new)) or (owns(who, old.get('owner')) and valid_action(new) and outcome_ok(new)
+                and affected(old, new) <= {'status', 'closeNote', 'lastNote', 'lastBy', 'lastAt', 'updated', 'updatedBy'})
+    if coll == 'updates':
+        if new is None: return adm
+        a, m = new.get('a'), new.get('m')
+        return (committee(who) and isinstance(a, str) and isinstance(m, str) and re.match(r'^[0-9]{4}-[0-9]{2}$', m) and sid == a + '__' + m
+                and new.get('status') in STAT and txt(new, 'note', 4000) and new.get('byEmail') == who
+                and (adm or (a in DB['actions'] and owns(who, DB['actions'][a].get('owner')))))
+    if coll in ('roster', 'hub', 'decisions', 'further', 'incidents'): return adm
+    if coll == 'notes': return adm and (new is None or txt(new, 'text', 400000))
+    if coll == 'log': return new is not None and old is None and committee(who) and new.get('byEmail') == who and txt(new, 'what', 1000)
+    return False
+REFUSED = []
+
+def handler(route, request, mock):
+    u = urlparse(request.url)
+    if u.hostname != 'app.test':
+        if any(h in u.hostname for h in ('arcgisonline', 'openstreetmap', 'openaip', 'linz', 'tile')): return route.fulfill(body=TILE, content_type='image/png', headers={'Access-Control-Allow-Origin': '*'})
+        return route.abort()
+    path = unquote(u.path)
+    if path.startswith('/__db/'):
+        who = request.headers.get('x-as', ''); parts = path[6:].split('/', 1); coll = parts[0]; sid = parts[1] if len(parts) > 1 else None
+        if coll == '__batch':          # all or nothing, checked against the data as it was before the batch (like Firestore)
+            ops = json.loads(request.post_data); staged = json.loads(json.dumps(DB))
+            for o in ops:
+                c, i = o['coll'], o['id']; old = DB.get(c, {}).get(i)
+                new = None if o['del'] else ({**(old or {}), **o['data']} if o['merge'] else o['data'])
+                if c not in DB or not may_write(c, i, who, old, new): REFUSED.append((who, c, i)); return route.fulfill(status=403, body='refused ' + c + '/' + i)
+                if new is None: staged[c].pop(i, None)
+                else: staged[c][i] = {**(staged[c].get(i) or {}), **o['data']} if o['merge'] else o['data']
+            DB.clear(); DB.update(staged); return route.fulfill(body='ok')
+        if request.method == 'GET':
+            if sid is None:
+                if not may_read(coll, who): return route.fulfill(status=403, body='[]')
+                return route.fulfill(body=json.dumps([{'id': k, **v} for k, v in sorted(DB[coll].items())]), content_type='application/json')
+            if not may_get(coll, sid, who) or sid not in DB[coll]: return route.fulfill(status=404, body='null')
+            return route.fulfill(body=json.dumps(DB[coll][sid]), content_type='application/json')
+        old = DB[coll].get(sid); new = None if request.method == 'DELETE' else {**(old or {}), **json.loads(request.post_data)}
+        if not may_write(coll, sid, who, old, new): REFUSED.append((who, coll, sid)); return route.fulfill(status=403, body='refused')
+        if new is None: DB[coll].pop(sid, None)
+        else: DB[coll][sid] = new
+        return route.fulfill(body='ok')
+    if path == '/' or path.endswith('/'): path += 'index.html'
+    if mock and path == '/js/cloud.js': path = '/test/mock-cloud.js'
+    f = os.path.join(ROOT, path.lstrip('/'))
+    if not os.path.isfile(f): return route.fulfill(status=404, body='missing')
+    return route.fulfill(path=f, content_type=TYPES.get(os.path.splitext(f)[1], 'application/octet-stream'))
+
+RESULTS = []
+def check(name, ok, detail=''):
+    RESULTS.append((name, ok)); print(('PASS ' if ok else 'FAIL ') + name + (('  — ' + str(detail)) if detail else ''))
+
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    def ctx(phone=False, mock=False):
+        c = b.new_context(viewport={'width': 412, 'height': 820} if phone else {'width': 1440, 'height': 900}, is_mobile=phone, has_touch=phone,
+                          device_scale_factor=2 if phone else 1, service_workers='block', accept_downloads=True)
+        c.route('**/*', lambda r, q: handler(r, q, mock))
+        return c
+    def page(c, url):
+        pg = c.new_page(); errs = []
+        pg.on('pageerror', lambda e: errs.append(str(e)))
+        pg.goto('https://app.test/' + url); pg.wait_for_timeout(900); pg._errs = errs
+        return pg
+    def pick_site(pg, name):
+        pg.evaluate("n => { const s=$('site'); s.value=[...s.options].find(o=>o.textContent.startsWith(n)).value; s.dispatchEvent(new Event('change')); }", name)
+        pg.wait_for_timeout(500)
+
+    # ---------------------------------------------------------------- 1. device-only mode (no Firebase settings yet)
+    for phone in (False, True):
+        c = ctx(phone); tag = 'phone' if phone else 'laptop'
+        pg = page(c, '')
+        check(f'home loads ({tag})', pg.locator('.tile').count() == 5 and not pg._errs, pg._errs)
+        check(f'home says device only ({tag})', 'this device only' in pg.inner_text('#modeNote'))
+        check(f'no sideways scroll ({tag})', pg.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+        pg.screenshot(path=f'{OUT}/home-{tag}.png', full_page=True)
+        pm = page(c, 'map.html'); pm.wait_for_timeout(1500)
+        check(f'map loads ({tag})', pm.locator('#map .leaflet-marker-icon, #map path').count() > 5 and pm.locator('#header .homebtn').count() == 1, pm._errs[:2])
+        pm.screenshot(path=f'{OUT}/map-{tag}.png')
+        mt = page(c, 'maintenance.html')
+        pick_site(mt, 'Te Arai Point')
+        check(f'maintenance loads ({tag})', not mt._errs and mt.locator('.homebtn').count() >= 1, mt._errs[:2])
+        check(f'chip says device ({tag})', 'device' in mt.inner_text('.cloudchip' if not phone else '#mtop .cloudchip'))
+        mt.screenshot(path=f'{OUT}/maint-{tag}.png')
+        if not phone:
+            with mt.expect_download(timeout=90000) as dlw: mt.evaluate("buildPack('pdf')")
+            dlw.value.save_as(f'{OUT}/te-arai-pack.pdf')
+            check('pack builds from app files (no internet)', os.path.getsize(f'{OUT}/te-arai-pack.pdf') > 200000, os.path.getsize(f'{OUT}/te-arai-pack.pdf'))
+        c.close()
+
+    # ---------------------------------------------------------------- 2. sharing between people (stand-in cloud)
+    A = ctx(mock=True); B = ctx(phone=True, mock=True); V = ctx(mock=True); N = ctx(mock=True)
+    a = page(A, 'maintenance.html?as=tony@cloudbase.org.nz'); pick_site(a, 'Te Arai Point')
+    r = page(B, 'maintenance.html?as=robbo@example.com'); pick_site(r, 'Te Arai Point')
+    n = page(N, 'maintenance.html'); pick_site(n, 'Te Arai Point')
+    check('admin chip', 'team' in a.inner_text('.cloudchip'), a.inner_text('.cloudchip'))
+    check('anonymous chip offers sign in', 'Sign in' in n.inner_text('.cloudchip'))
+    a.evaluate("state.features.push({id:777,type:'hazard',label:'Wasp nest by the stile',ll:[-36.1625,174.6500]}); render(); persist();")
+    a.wait_for_timeout(2500)
+    check('admin edit reaches the cloud', 'te-arai-point' in DB['sites'] and 'Wasp nest' in DB['sites']['te-arai-point'].get('markup', ''))
+    r.wait_for_timeout(1500)
+    check('monitor sees it live', r.evaluate("state.features.some(f=>f.label==='Wasp nest by the stile')"))
+    n.wait_for_timeout(500)
+    check('public (not signed in) sees the plan', n.evaluate("state.features.some(f=>f.label==='Wasp nest by the stile')"))
+    r.evaluate("state.pack.aed='Toilet block wall cabinet'; persist();"); r.wait_for_timeout(2500)
+    check('monitor edits own site pack', 'Toilet block wall cabinet' in DB['packs'].get('te-arai-point', {}).get('pack', ''))
+    a.wait_for_timeout(1500)
+    check('admin receives pack change', a.evaluate("state.pack.aed") == 'Toilet block wall cabinet', a.evaluate("state.pack.aed"))
+    check('anonymous cannot read packs', n.evaluate("state.pack.aed") != 'Toilet block wall cabinet')
+    pick_site(r, 'Whangaparaoa – Tiri Channel')
+    r.evaluate("state.features.push({id:888,type:'note',label:'Not my site',ll:[-36.61,174.83]}); render(); persist();"); r.wait_for_timeout(2500)
+    check('monitor cannot change another site', 'whangaparaoa-tiri-channel' not in DB['sites'] or 'Not my site' not in DB['sites']['whangaparaoa-tiri-channel'].get('markup', ''))
+    check('…and is told it stays on the device', 'device' in r.inner_text('#mtop .cloudchip'), r.inner_text('#mtop .cloudchip'))
+    a.evaluate("addPeople([{name:'Mark Cousens',phone:'021641641'}]); personByName('Mark Cousens').lv.ts02='I'; savePeople();"); a.wait_for_timeout(2500)
+    check('people list reaches the cloud', 'mark-cousens' in DB['people'] and DB['people']['mark-cousens'].get('lv', {}).get('ts02') == 'I')
+    r.wait_for_timeout(1500)
+    check('monitor receives people list', r.evaluate("!!personByName('Mark Cousens') && personByName('Mark Cousens').lv.ts02==='I'"))
+    check('anonymous never gets people', not n.evaluate("!!personByName('Mark Cousens')"))
+    DB['packs']['_contacts'] = {'name': '_contacts', 'pack': json.dumps({'monitors': {'Glover Park': 'Test Person 021 000 0000'}})}
+    r.wait_for_timeout(1500); n.wait_for_timeout(300)
+    check('team gets Site Monitor phone numbers from the cloud', r.evaluate("SITES.find(s=>s.name==='Glover Park').monitor") == 'Test Person 021 000 0000')
+    check('…the public app has none', n.evaluate("SITES.find(s=>s.name==='Glover Park').monitor") == 'Scott Arrell' and not re.search(r'(?<![\d.])02\d[ -]?\d{3}[ -]?\d{3}(?!\d)', open(os.path.join(ROOT, 'maintenance.html'), encoding='utf-8').read() + open(os.path.join(ROOT, 'map.html'), encoding='utf-8').read()))
+    # someone is typing: a remote change waits until they stop
+    a.click('#ptitle'); r.evaluate("")
+    a.screenshot(path=f'{OUT}/maint-admin.png')
+    # home page as administrator: manage access
+    h = page(A, '?as=tony@cloudbase.org.nz'); h.wait_for_timeout(1200)
+    check('admin sees access list', h.is_visible('#adminBox') and h.locator('#accRows tr').count() >= 3)
+    h.fill('#newEmail', 'jeremy@example.com'); h.select_option('#newRole', 'monitor'); h.click('#addAcc'); h.wait_for_timeout(1500)
+    check('admin adds a site monitor', DB['access'].get('jeremy@example.com', {}).get('role') == 'monitor')
+    h.screenshot(path=f'{OUT}/home-admin.png', full_page=True)
+    hv = page(B, '?as=robbo@example.com'); hv.wait_for_timeout(800)
+    check('monitor does not see access list', not hv.is_visible('#adminBox'))
+    errs = a._errs + r._errs + n._errs + h._errs
+    check('no script errors', not errs, errs[:3])
+
+    # ---------------------------------------------------------------- 3. committee hub
+    # A meeting file from the laptop Meeting Hub. The club's real file is used when it is on this machine (it is never put
+    # in the public repo); otherwise a small made-up one.
+    HUB = os.environ.get('HUB_FILE', '/mnt/user-data/uploads/NZHGPA/01 AHGPC - Committee Meetings/2026-11 November (18 Nov)/AHGPC_Meeting_2026-11.json')
+    if not os.path.isfile(HUB):
+        HUB = os.path.join(OUT, 'sample-meeting.json')
+        json.dump({'schema': 'ahgpc-meeting/1', 'meeting': {'id': '2026-11', 'date': '2026-11-18', 'time': '7:00 pm', 'location': 'Online', 'stage': 'held', 'carriedActions': []},
+                   'roster': [{'i': 'TR', 'name': 'Tony Ross', 'role': 'President', 'committee': True}, {'i': 'CC', 'name': 'Chris Cavanagh', 'role': 'Treasurer', 'committee': True}, {'i': 'EK', 'name': 'Eva Keim', 'role': 'Member', 'committee': True}],
+                   'sections': [{'num': 3, 'kind': 'new', 'items': [{'id': 'x1', 'title': 'Finance'}]}],
+                   'actions': [{'id': 'A-2611-0%d' % n, 'text': 'Sample action %d' % n, 'owner': o, 'due': '2026-11-30', 'raised': '2026-11', 'item': 'x1', 'status': st, 'closeNote': 'done' if st == 'Closed' else '',
+                                'updates': [{'m': '2026-11', 'status': st, 'note': 'note %d' % n}]} for n, o, st in ((1, 'TR', 'Open'), (2, 'CC', 'Open'), (3, 'CC / EK', 'In progress'), (4, 'All', 'Open'), (5, 'CC', 'Closed'))],
+                   'decisions': [{'id': 'D-2611-01', 'm': '2026-11', 'text': 'Budget adopted'}], 'further': [], 'incidents': []}, open(HUB, 'w'))
+    hubfile = json.load(open(HUB))
+    def hub(c, who, phone=False):
+        pg = page(c, 'committee.html?as=' + who); pg.wait_for_timeout(900); return pg
+    def sheet_open(pg): return pg.is_visible('#sheet')
+    A = ctx(mock=True)
+    t = hub(A, 'tony@cloudbase.org.nz')
+    check('admin without initials is asked to set them', 'One thing to set up' in t.inner_text('#view') and t.is_visible('#setMine'))
+    t.click('#setMine'); t.fill('#pI', 'tr'); t.fill('#pN', 'Tony Ross'); t.fill('#pP', 'President'); t.click('#pSave'); t.wait_for_timeout(1500)
+    check('admin sets own initials (access + committee list)', DB['access']['tony@cloudbase.org.nz'].get('initials') == 'TR' and DB['access']['tony@cloudbase.org.nz']['role'] == 'admin' and DB['roster'].get('TR', {}).get('email') == 'tony@cloudbase.org.nz', DB['access']['tony@cloudbase.org.nz'])
+    t.click('[data-tab=admin]'); t.wait_for_timeout(300)
+    with t.expect_file_chooser() as fc: t.click('label:has(#impF)')
+    fc.value.set_files(HUB); t.wait_for_timeout(600)
+    check('import shows what will change first', sheet_open(t) and 'new action' in t.inner_text('#shBody'), t.inner_text('#shBody')[:300])
+    t.screenshot(path=f'{OUT}/hub-import-preview.png')
+    t.click('#impGo'); t.wait_for_timeout(2500)
+    na = len([a for a in hubfile['actions'] if a.get('id')])
+    check('meeting file brought in: every action', len(DB['actions']) == na, (len(DB['actions']), na))
+    check('…decisions, further items, incidents and people', len(DB['decisions']) == len(hubfile.get('decisions', [])) and len(DB['further']) == len(hubfile.get('further', [])) and len(DB['incidents']) == len(hubfile.get('incidents', [])) and all(p['i'] in DB['roster'] for p in hubfile['roster']))
+    nup = sum(1 for a in hubfile['actions'] for u in a.get('updates', []) if u.get('m', '') <= hubfile['meeting']['id'] and (str(u.get('note', '')).strip() or u.get('status')))
+    check('…and every progress note in the history', len(DB['updates']) == nup, (len(DB['updates']), nup))
+    check('next meeting set from the file (third Wednesday)', DB['hub'].get('settings', {}).get('nextMeetingDate') == '2026-12-16', DB['hub'].get('settings'))
+    check('own email and access kept after import', DB['roster']['TR'].get('email') == 'tony@cloudbase.org.nz' and DB['access']['tony@cloudbase.org.nz'].get('initials') == 'TR')
+    snap = json.dumps({k: DB[k] for k in ('actions', 'updates', 'decisions')}, sort_keys=True)
+    def strip_times(js): return re.sub(r'"(updated|updatedBy|at)": "[^"]*"', '', js)
+    with t.expect_file_chooser() as fc: t.click('label:has(#impF)')
+    fc.value.set_files(HUB); t.wait_for_timeout(600)
+    check('importing the same file again changes nothing new', '0</b> new action' in t.inner_text('#shBody') or '<b>0</b> new' in t.inner_html('#shBody'), t.inner_text('#shBody')[:200])
+    t.click('#impGo'); t.wait_for_timeout(2500)
+    check('…no duplicates after a second import', len(DB['actions']) == na and len(DB['updates']) == nup and strip_times(json.dumps({k: DB[k] for k in ('actions', 'updates', 'decisions')}, sort_keys=True)) == strip_times(snap))
+    # committee list: give Chris an email and committee access
+    t.click('[data-tab=admin]'); t.wait_for_timeout(400)
+    t.click('[data-person=CC]'); t.fill('#pE', 'chris@example.com'); t.click('#pA [data-acc=committee]'); t.click('#pSave'); t.wait_for_timeout(1500)
+    check('admin gives a committee member sign-in access', DB['access'].get('chris@example.com', {}).get('role') == 'committee' and DB['access']['chris@example.com'].get('initials') == 'CC')
+    t.click('[data-person=EK]'); t.fill('#pE', 'eva@example.com'); t.click('#pA [data-acc=committee]'); t.click('#pSave'); t.wait_for_timeout(1500)
+    t.click('[data-person=EK]'); t.fill('#pI', 'EK'); t.click('#pA [data-acc=committee]'); t.fill('#pE', 'bad email'); t.click('#pSave'); t.wait_for_timeout(300)
+    check('bad email is caught', 'doesn’t look right' in t.inner_text('#pErr'))
+    t.click('#pCancel'); t.wait_for_timeout(300)
+    t.click('[data-person=CC]'); t.fill('#pI', 'TR'); t.click('#pSave'); t.wait_for_timeout(300)
+    check('duplicate initials are caught', 'already used' in t.inner_text('#pErr'))
+    t.click('#pCancel'); t.wait_for_timeout(300)
+    # add an action between meetings
+    t.click('#aAdd'); t.wait_for_timeout(300); t.click('#eSave'); t.wait_for_timeout(200)
+    check('add action: needs wording', 'Say what needs doing' in t.inner_text('#eErr'))
+    t.fill('#eText', 'Order new windsock for Te Arai'); t.click('#eSave'); t.wait_for_timeout(200)
+    check('add action: needs an owner', 'Choose who owns it' in t.inner_text('#eErr'))
+    t.click('.oc[data-oi=CC]'); t.fill('#eDue', '2026-12-10'); t.click('#eSave'); t.wait_for_timeout(1500)
+    new_ids = [k for k in DB['actions'] if re.match(r'^A-\d{4}-5\d$', k)]
+    check('new action numbered from 51 and owned by CC', len(new_ids) == 1 and DB['actions'][new_ids[0]]['owner'] == 'CC' and DB['actions'][new_ids[0]]['status'] == 'Open', new_ids)
+    NEW = new_ids[0] if new_ids else ''
+    t.click('[data-tab=admin]'); t.wait_for_timeout(300); t.click('#aMeet'); t.fill('#mL', 'meet.google.com/abc-defg-hij'); t.click('#mSave'); t.wait_for_timeout(1200)
+    check('admin saves next meeting settings', DB['hub']['settings'].get('nextMeetingLink') == 'meet.google.com/abc-defg-hij' and DB['hub']['settings']['nextMeetingDate'] == '2026-12-16')
+    t.screenshot(path=f'{OUT}/hub-admin-laptop.png', full_page=True)
+
+    # ---- Chris on his phone
+    P = ctx(phone=True, mock=True)
+    c = hub(P, 'chris@example.com'); c.wait_for_timeout(800)
+    mine_open = [a for a in DB['actions'].values() if a['status'] not in ('Done', 'Closed') and (re.match(r'^ *(all|committee)([^a-z].*)?$', a.get('owner', '').lower()) or 'CC' in re.split(r'[^A-Z]+', a.get('owner', '').upper()))]
+    shown = c.evaluate("[...document.querySelectorAll('#view > .acard')].map(e=>e.dataset.open)")
+    check('phone: My actions lists exactly Chris’s open actions', sorted(shown) == sorted(a['id'] for a in mine_open) and str(len(mine_open)) in c.inner_text('.progress'), (len(shown), len(mine_open)))
+    check('phone: no Admin tab for committee', c.locator('[data-tab=admin]').count() == 0 and c.locator('[data-tab=mine]').count() == 1)
+    check('phone: tabs are big (≥ 56 px tall)', c.evaluate("Math.min(...[...document.querySelectorAll('#tabs button')].map(b=>b.getBoundingClientRect().height))") >= 56)
+    check('phone: no sideways scroll', c.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+    c.screenshot(path=f'{OUT}/hub-mine-phone.png', full_page=True)
+    first = c.locator('#view .acard').first.get_attribute('data-open')
+    c.locator('#view .acard').first.click(); c.wait_for_timeout(400)
+    check('tapping an action opens the update sheet', sheet_open(c) and c.is_visible('#uSave'))
+    check('phone: status buttons are big (≥ 56 px)', c.evaluate("Math.min(...[...document.querySelectorAll('.stbtn')].map(b=>b.getBoundingClientRect().height))") >= 56)
+    c.screenshot(path=f'{OUT}/hub-update-phone.png')
+    c.click('[data-st="In progress"]'); c.fill('#uNote', 'Quote requested from two suppliers'); c.click('#uSave'); c.wait_for_timeout(1500)
+    uid = first + '__2026-12'
+    check('owner update saved for the December meeting', DB['updates'].get(uid, {}).get('note') == 'Quote requested from two suppliers' and DB['updates'][uid].get('by') == 'CC' and DB['actions'][first]['status'] == 'In progress', DB['updates'].get(uid))
+    check('…sheet closes and the card shows it is updated', not sheet_open(c) and 'Updated for December' in c.inner_text('#view'))
+    c.locator('#view > .acard').nth(1).click(); c.wait_for_timeout(300)
+    c.go_back(); c.wait_for_timeout(400)
+    check('phone back button closes the pop-up and stays in the hub', 'committee.html' in c.url and not sheet_open(c) and c.is_visible('.progress'))
+    # close one out: needs an outcome
+    c.locator('.acard[data-open="%s"]' % NEW).first.click(); c.wait_for_timeout(400)
+    c.click('[data-st=Done]'); c.fill('#uNote', 'Bought one'); c.fill('#uOut', ''); c.click('#uSave'); c.wait_for_timeout(300)
+    check('closing without an outcome is stopped', 'Add the outcome' in c.inner_text('#uErr') and DB['actions'][NEW]['status'] == 'Open')
+    c.fill('#uOut', 'Windsock bought and fitted 9 Dec'); c.click('#uSave'); c.wait_for_timeout(1500)
+    check('closing with an outcome works', DB['actions'][NEW]['status'] == 'Done' and DB['actions'][NEW]['closeNote'] == 'Windsock bought and fitted 9 Dec')
+    # someone else's action: view only
+    c.click('[data-tab=all]'); c.wait_for_timeout(500)
+    tr = next(k for k, a in DB['actions'].items() if a.get('owner') == 'TR' and a['status'] not in ('Done', 'Closed'))
+    c.fill('#fQ', tr); c.wait_for_timeout(300); c.locator('.acard[data-open="%s"]' % tr).click(); c.wait_for_timeout(400)
+    check('someone else’s action is view-only', sheet_open(c) and not c.is_visible('#uSave') and 'Only the owner' in c.inner_text('#shBody'))
+    c.click('#shClose'); c.wait_for_timeout(300)
+    # going round the app: the database still says no
+    def try_ops(pg, ops): return pg.evaluate("ops => AHGPC.commit(ops).then(()=>'ok', e=>'refused')", ops)
+    before = json.dumps(DB['actions'][tr])
+    check('database refuses a committee member changing someone else’s action', try_ops(c, [{'coll': 'actions', 'id': tr, 'data': {'status': 'Closed', 'closeNote': 'x'}}]) == 'refused' and json.dumps(DB['actions'][tr]) == before)
+    check('…or adding an update to it', try_ops(c, [{'coll': 'updates', 'id': tr + '__2026-12', 'data': {'a': tr, 'm': '2026-12', 'status': 'Done', 'note': 'x', 'byEmail': 'chris@example.com'}}]) == 'refused')
+    check('…or rewording their own action', try_ops(c, [{'coll': 'actions', 'id': first, 'data': {'text': 'Something else'}}]) == 'refused')
+    check('…or closing their own without an outcome', try_ops(c, [{'coll': 'actions', 'id': first, 'data': {'status': 'Closed', 'closeNote': ''}}]) == 'refused')
+    check('…or pretending to be someone else', try_ops(c, [{'coll': 'updates', 'id': first + '__2026-12', 'data': {'a': first, 'm': '2026-12', 'status': 'Open', 'note': 'x', 'byEmail': 'tony@cloudbase.org.nz'}}]) == 'refused')
+    check('…or making themselves an administrator', try_ops(c, [{'coll': 'access', 'id': 'chris@example.com', 'data': {'role': 'admin'}}]) == 'refused' and DB['access']['chris@example.com']['role'] == 'committee')
+    check('…or changing the meeting settings', try_ops(c, [{'coll': 'hub', 'id': 'settings', 'data': {'nextMeetingDate': '2027-01-20'}}]) == 'refused')
+    check('…or deleting an action', try_ops(c, [{'coll': 'actions', 'id': first, 'del': True}]) == 'refused' and first in DB['actions'])
+    check('…and a refused batch changes nothing at all', try_ops(c, [{'coll': 'updates', 'id': first + '__2026-12', 'data': {'a': first, 'm': '2026-12', 'status': 'Blocked', 'note': 'half', 'byEmail': 'chris@example.com'}}, {'coll': 'actions', 'id': tr, 'data': {'status': 'Blocked'}}]) == 'refused' and DB['updates'][uid]['status'] == 'In progress')
+    # no signal
+    c.click('[data-tab=mine]'); c.wait_for_timeout(400)
+    sec = next(a for a in c.evaluate("[...document.querySelectorAll('#view .acard')].map(e=>e.dataset.open)") if a not in (first, NEW))
+    c.evaluate('window.__offline = true'); c.locator('.acard[data-open="%s"]' % sec).first.click(); c.wait_for_timeout(300)
+    c.click('[data-st=Blocked]'); c.fill('#uNote', 'Waiting on council (typed at the hill, no signal)'); c.click('#uSave'); c.wait_for_timeout(800)
+    check('no signal: told it is saved on the phone', 'Saved on this phone' in c.inner_text('#toast') and sec + '__2026-12' not in DB['updates'])
+    c.evaluate('window.__goOnline()'); c.wait_for_timeout(1200)
+    check('…and it reaches the club when the signal is back', DB['updates'].get(sec + '__2026-12', {}).get('status') == 'Blocked')
+    # home page badge
+    hp = page(P, '?as=chris@example.com'); hp.wait_for_timeout(1500)
+    cnt = hp.inner_text('#comBadge')
+    check('home shows Chris how many actions still need an update', 'to update' in cnt or 'All your actions' in cnt, cnt)
+    hp.screenshot(path=f'{OUT}/home-committee-phone.png', full_page=True)
+    hp.click('#comTile'); hp.wait_for_timeout(1000)
+    check('committee tile goes straight to My actions', 'committee.html' in hp.url and hp.is_visible('.progress'))
+
+    # ---- people who are not on the committee
+    M = ctx(phone=True, mock=True)
+    mm = hub(M, 'robbo@example.com')
+    check('site monitor sees the committee lock, not the data', 'For the committee' in mm.inner_text('#view') and mm.locator('.acard').count() == 0)
+    check('…and the database will not give them actions', mm.evaluate("fetch('/__db/actions',{headers:{'x-as':'robbo@example.com'}}).then(r=>r.status)") == 403)
+    N2 = ctx(phone=True, mock=True)
+    an = page(N2, 'committee.html?as='); an.wait_for_timeout(800)
+    check('not signed in: big sign-in buttons', an.is_visible('#gIn') and an.is_visible('#linkBtn') and an.evaluate("document.getElementById('gIn').getBoundingClientRect().height") >= 56)
+    an.click('#linkBtn'); an.wait_for_timeout(200)
+    check('…email link asks for an address first', 'Type your email' in an.inner_text('#signMsg'))
+    an.screenshot(path=f'{OUT}/hub-signin-phone.png')
+    check('…and the database gives them nothing', an.evaluate("fetch('/__db/updates').then(r=>r.status)") == 403 and an.evaluate("fetch('/__db/notes').then(r=>r.status)") == 403)
+
+    # ---- back to the administrator
+    t.reload(); t.wait_for_timeout(1500)
+    t.click('[data-tab=meet]'); t.wait_for_timeout(500)
+    who = t.inner_text('table.who')
+    check('Meetings: who has updated shows Chris', 'Chris' in who, who[:200])
+    with t.expect_download() as d: t.click('#ics')
+    ics = open(d.value.path()).read()
+    check('Meetings: calendar file for the next meeting', 'DTSTART;TZID=Pacific/Auckland:20261216T190000' in ics and 'meet.google.com' in ics)
+    t.click('[data-tab=admin]'); t.wait_for_timeout(300); t.click('#aNote'); t.wait_for_timeout(300)
+    check('AI summary form carries the warning', 'AI makes mistakes' in t.inner_text('#shBody'))
+    t.click('#nSave'); t.wait_for_timeout(200)
+    check('AI summary: needs text', 'Paste the summary' in t.inner_text('#nErr'))
+    t.select_option('#nM', '2026-11'); t.fill('#nText', 'Summary: the committee agreed to buy a windsock. Tony to email the ranger.'); t.click('#nSave'); t.wait_for_timeout(1200)
+    check('AI summary saved as not checked', DB['notes'].get('2026-11', {}).get('checked') is False and DB['notes']['2026-11'].get('source') == 'AI summary')
+    t.click('[data-tab=meet]'); t.wait_for_timeout(400)
+    check('Meetings: summary shows “Not checked yet” and the warning', 'Not checked yet' in t.inner_text('#view') and 'AI makes mistakes' in t.inner_text('#view'))
+    t.click('[data-note="2026-11"]'); t.wait_for_timeout(300); t.click('#nChk'); t.wait_for_timeout(1200)
+    check('admin marks the summary as checked', DB['notes']['2026-11'].get('checked') is True and DB['notes']['2026-11'].get('checkedBy') == 'TR')
+    c.click('[data-tab=meet]'); c.wait_for_timeout(1200)
+    check('committee member sees the checked summary', 'Checked by TR' in c.inner_text('#view'))
+    t.screenshot(path=f'{OUT}/hub-meetings-laptop.png', full_page=True)
+    # Meeting Hub file round trip
+    t.click('[data-tab=admin]'); t.wait_for_timeout(300)
+    with t.expect_download() as d:
+        with t.expect_file_chooser() as fc: t.click('label:has(#mrgF)')
+        fc.value.set_files(HUB)
+    merged = json.load(open(d.value.path()))
+    ma = {a['id']: a for a in merged['actions']}
+    check('meeting file gets the app’s updates written in', any(u['m'] == '2026-12' and u['note'] == 'Quote requested from two suppliers' for u in ma[first]['updates']) and ma[first]['status'] == 'In progress')
+    check('…and actions added in the app', NEW in ma and ma[NEW]['status'] == 'Done' and ma[NEW]['closeNote'].startswith('Windsock'))
+    check('…without losing anything that was in the file', all(k in merged for k in hubfile) and len(merged['actions']) == na + 1 and merged['sections'] == hubfile['sections'])
+    t.click('#okM'); t.wait_for_timeout(300)
+    with t.expect_download() as d: t.click('#xlsx')
+    xl = d.value.path(); import zipfile
+    check('action tracker downloads as Excel', zipfile.is_zipfile(xl) and 'xl/worksheets/sheet1.xml' in zipfile.ZipFile(xl).namelist())
+    with t.expect_download() as d: t.click('#bak')
+    bak = json.load(open(d.value.path()))
+    check('full backup holds everything', bak['schema'] == 'ahgpc-club-app-backup/1' and len(bak['actions']) == len(DB['actions']) and len(bak['updates']) == len(DB['updates']) and len(bak['notes']) == 1)
+    bpath = d.value.path()
+    # delete an action (two taps), then restore it from the backup
+    t.click('[data-tab=all]'); t.wait_for_timeout(300); t.fill('#fQ', NEW); t.wait_for_timeout(200); t.click('#fQ'); t.locator('[data-show=all]').click(); t.wait_for_timeout(300)
+    t.fill('#fQ', NEW); t.wait_for_timeout(300); t.locator('.acard[data-open="%s"]' % NEW).click(); t.wait_for_timeout(300)
+    t.click('#delA'); t.wait_for_timeout(200)
+    check('delete asks for a second tap', NEW in DB['actions'] and 'Tap again' in t.inner_text('#delA'))
+    t.click('#delA'); t.wait_for_timeout(1200)
+    check('…then deletes the action and its updates', NEW not in DB['actions'] and not any(k.startswith(NEW + '__') for k in DB['updates']))
+    t.click('[data-tab=admin]'); t.wait_for_timeout(300)
+    with t.expect_file_chooser() as fc: t.click('label:has(#resF)')
+    fc.value.set_files(bpath); t.wait_for_timeout(500); t.click('#rGo'); t.wait_for_timeout(2500)
+    check('restore from backup brings it back', NEW in DB['actions'] and DB['actions'][NEW]['status'] == 'Done' and DB['notes'].get('2026-11', {}).get('checked') is True)
+    check('activity log records changes', len(DB['log']) >= 8 and any('Restored' in l['what'] for l in DB['log'].values()))
+    # every button on every tab, on both screens, without a script error
+    for pg in (t, c):
+        for tab in ('mine', 'all', 'meet', 'admin'):
+            if pg.locator('[data-tab=%s]' % tab).count(): pg.click('[data-tab=%s]' % tab); pg.wait_for_timeout(250)
+        for k in ('open', 'todo', 'overdue', 'closed', 'all'):
+            pg.click('[data-tab=all]'); pg.wait_for_timeout(150); pg.click('[data-show=%s]' % k); pg.wait_for_timeout(150)
+        pg.click('#acct'); pg.wait_for_timeout(200); pg.click('#shClose'); pg.wait_for_timeout(200)
+    check('no script errors in the committee hub', not (t._errs + c._errs + mm._errs + an._errs), (t._errs + c._errs)[:3])
+    c.click('[data-tab=all]'); c.wait_for_timeout(300); c.screenshot(path=f'{OUT}/hub-all-phone.png', full_page=True)
+    c.click('[data-tab=meet]'); c.wait_for_timeout(300); c.screenshot(path=f'{OUT}/hub-meet-phone.png', full_page=True)
+    b.close()
+print('\n%d of %d passed' % (sum(ok for _, ok in RESULTS), len(RESULTS)))
+sys.exit(0 if all(ok for _, ok in RESULTS) else 1)

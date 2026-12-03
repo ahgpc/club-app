@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Committee · AHGPC</title>
+<meta name="theme-color" content="#0D1117">
+<meta name="description" content="AHGPC committee hub — your actions, the action register and the meeting record.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="hub">
+<header class="top">
+  <a class="homebig" href="index.html" aria-label="Club app home">⌂</a>
+  <div class="grow"><div class="club">AHGPC Committee</div><h1>Committee hub</h1></div>
+  <button class="chip" id="acct" type="button">Sign in</button>
+</header>
+<nav class="tabs" id="tabs" style="display:none" aria-label="Committee sections"></nav>
+<main id="view"><div class="loading">Loading…</div></main>
+<footer class="hubfoot"><span id="ver"></span> · <a href="index.html">Club app home</a></footer>
+
+<div id="veil"></div>
+<div class="sheet xl" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shTitle">
+  <div class="hd"><b id="shTitle"></b><button type="button" id="shClose" aria-label="Close">✕</button></div>
+  <div class="bd" id="shBody"></div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="js/committee.js"></script>
+<script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});</script>
+</body>
+</html>

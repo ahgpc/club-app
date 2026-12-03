@@ -1,0 +1,135 @@
+rules_version = '2';
+// AHGPC Club App — who can read and change what.
+//
+// Site maintenance
+//  access/{email}    who is a Site Monitor / Committee / Administrator, their initials and the sites a monitor looks after
+//  sites/{siteId}    site plan markup (map features, views, title) — public, like the site guide
+//  packs/{siteId}    site pack details (contacts, ranger numbers, conditions) — team only
+//  people/{id}       club people list and tool competency (names, phones) — team only
+//  system/bootstrap  the first administrator (a club cloudbase.org.nz address, once only)
+//
+// Committee hub (committee and administrators only; nothing here is public)
+//  actions/{id}         the action register (A-2611-03 …)
+//  updates/{id__yyyy-mm} one progress update per action per meeting
+//  roster/{initials}    committee members, positions and contact email
+//  hub/settings         next meeting date, time, place, reminder settings
+//  decisions, further, incidents   the meeting record
+//  notes/{yyyy-mm}      the AI summary of a meeting (must be checked before it is relied on)
+//  log/{auto}           who changed what (write once, administrators read)
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true; }
+    function me() { return request.auth.token.email.lower(); }
+    function accPath() { return /databases/$(db)/documents/access/$(me()); }
+    function hasAcc() { return signedIn() && exists(accPath()); }
+    function acc() { return get(accPath()).data; }
+    function role() { return hasAcc() ? acc().role : ''; }
+    function isAdmin() { return role() == 'admin'; }
+    function isCommittee() { return role() in ['admin', 'committee']; }
+    function isTeam() { return role() in ['admin', 'committee', 'monitor']; }
+    function canSite(id) { return isCommittee() || (role() == 'monitor' && acc().sites is list && id in acc().sites); }
+    function okRole(d) { return d.role in ['admin', 'committee', 'monitor'] && (!('sites' in d) || d.sites is list)
+      && (!('initials' in d) || (d.initials is string && d.initials.matches('^[A-Z]{0,4}$'))); }
+    function bootPath() { return /databases/$(db)/documents/system/bootstrap; }
+
+    // ---- committee helpers
+    function statuses() { return ['Open', 'In progress', 'Blocked', 'Done', 'Closed']; }
+    function myInitials() { return isCommittee() && ('initials' in acc()) && acc().initials is string ? acc().initials : ''; }
+    // "TR", "TS / ER", "CC, TR", "All", "Committee / CC" → is this person an owner?
+    function owns(owner) {
+      return isCommittee() && owner is string && (
+        owner.lower().matches('^ *(all|committee)([^a-z].*)?$') ||
+        (myInitials() != '' && owner.upper().split('[^A-Z]+').hasAny([myInitials()])));
+    }
+    function txt(d, k, n) { return !(k in d) || (d[k] is string && d[k].size() <= n); }
+    function outcomeOk(d) { return !(d.status in ['Done', 'Closed']) || (d.closeNote is string && d.closeNote.trim().size() > 0); }
+    function validAction(d) {
+      return d.text is string && d.text.size() > 0 && d.text.size() <= 4000 && d.status in statuses()
+        && txt(d, 'owner', 200) && txt(d, 'closeNote', 4000) && txt(d, 'lastNote', 4000) && txt(d, 'due', 20) && txt(d, 'dueNote', 200) && txt(d, 'item', 500);
+    }
+
+    match /access/{email} {
+      allow get: if signedIn() && (email == me() || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && okRole(request.resource.data);
+      allow delete: if isAdmin() && email != me();
+      // the very first administrator: a verified club address, on a database that has none yet
+      allow create: if signedIn() && email == me() && me().matches('.*@cloudbase[.]org[.]nz')
+        && !exists(bootPath()) && request.resource.data.role == 'admin'
+        && getAfter(bootPath()).data.by == me();
+    }
+    match /system/bootstrap {
+      allow get: if signedIn();
+      allow create: if signedIn() && !exists(bootPath()) && request.resource.data.by == me()
+        && getAfter(accPath()).data.role == 'admin';
+    }
+
+    // ---------------------------------------------------------------- site maintenance
+    match /sites/{id} {
+      allow read: if true;
+      allow create, update: if canSite(id) && request.resource.data.keys().hasOnly(['name', 'markup', 'updated', 'updatedBy'])
+        && request.resource.data.markup is string && request.resource.data.markup.size() < 900000;
+      allow delete: if isAdmin();
+    }
+    match /packs/{id} {
+      allow read: if isTeam();
+      allow create, update: if canSite(id) && request.resource.data.keys().hasOnly(['name', 'pack', 'updated', 'updatedBy'])
+        && request.resource.data.pack is string && request.resource.data.pack.size() < 900000;
+      allow delete: if isAdmin();
+    }
+    match /people/{id} {
+      allow read, create, update: if isTeam();
+      allow delete: if isCommittee();
+    }
+
+    // ---------------------------------------------------------------- committee hub
+    match /actions/{id} {
+      allow read: if isCommittee();
+      allow create: if isAdmin() && validAction(request.resource.data);
+      // administrators change anything; an owner changes only the status, outcome and latest note
+      allow update: if (isAdmin() && validAction(request.resource.data)) || (
+        owns(resource.data.owner) && validAction(request.resource.data) && outcomeOk(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'closeNote', 'lastNote', 'lastBy', 'lastAt', 'updated', 'updatedBy']));
+      allow delete: if isAdmin();
+    }
+    match /updates/{uid} {
+      allow read: if isCommittee();
+      allow create, update: if isCommittee()
+        && request.resource.data.a is string && request.resource.data.m is string && request.resource.data.m.matches('^[0-9]{4}-[0-9]{2}$')
+        && uid == request.resource.data.a + '__' + request.resource.data.m
+        && request.resource.data.status in statuses() && txt(request.resource.data, 'note', 4000)
+        && request.resource.data.byEmail == me()
+        && (isAdmin() || owns(get(/databases/$(db)/documents/actions/$(request.resource.data.a)).data.owner));
+      allow delete: if isAdmin();
+    }
+    match /roster/{i} {
+      allow read: if isCommittee();
+      allow write: if isAdmin();
+    }
+    match /hub/{doc} {
+      allow read: if isCommittee();
+      allow write: if isAdmin();
+    }
+    match /decisions/{id} {
+      allow read: if isCommittee();
+      allow write: if isAdmin();
+    }
+    match /further/{id} {
+      allow read: if isCommittee();
+      allow write: if isAdmin();
+    }
+    match /incidents/{id} {
+      allow read: if isCommittee();
+      allow write: if isAdmin();
+    }
+    match /notes/{m} {
+      allow read: if isCommittee();
+      allow create, update: if isAdmin() && txt(request.resource.data, 'text', 400000);
+      allow delete: if isAdmin();
+    }
+    match /log/{id} {
+      allow read: if isAdmin();
+      allow create: if isCommittee() && request.resource.data.byEmail == me() && txt(request.resource.data, 'what', 1000);
+    }
+  }
+}
