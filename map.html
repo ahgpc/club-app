@@ -1030,8 +1030,8 @@ return maplibregl$1;
   }
   .legend-item { display: flex; align-items: center; gap: 6px; }
   .dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
-  .dot-coastal  { background: #00D4FF; border: 2px solid #FFF; box-shadow: 0 0 5px rgba(0,212,255,0.8); }
-  .dot-inland   { background: #00FF88; border: 2px solid #FFF; box-shadow: 0 0 5px rgba(0,255,136,0.7); }
+  .dot-coastal  { background: #F5A623; border: 2px solid #FFF; box-shadow: 0 0 0 2px #00B4D8; }
+  .dot-inland   { background: #F5A623; border: 2px solid #FFF; box-shadow: 0 0 0 2px #2E9E4F; }
   .zone-coastal { width: 16px; height: 10px; background: rgba(245,166,35,0.45); border: 2px solid #F5A623; border-radius: 2px; flex-shrink: 0; }
   .zone-inland  { width: 16px; height: 10px; background: rgba(0,255,136,0.25); border: 2px solid #00FF88; border-radius: 2px; flex-shrink: 0; }
   .zone-airspace { width: 16px; height: 10px; background: rgba(100,149,237,0.25); border: 1.5px solid #6495ED; border-radius: 2px; flex-shrink: 0; }
@@ -1143,8 +1143,8 @@ return maplibregl$1;
 
 <div id="legend">
   <strong style="color:#F5A623; margin-right:4px;">Legend:</strong>
-  <div class="legend-item"><span class="dot dot-coastal"></span> Coastal Soaring Launch</div>
-  <div class="legend-item"><span class="dot dot-inland"></span> Inland / XC Launch</div>
+  <div class="legend-item"><span class="dot dot-coastal"></span> Coastal take-off</div>
+  <div class="legend-item"><span class="dot dot-inland"></span> Inland / XC take-off</div>
   <div class="legend-item"><span class="zone-coastal"></span> Coastal Soaring Zone</div>
   <div class="legend-item"><span class="zone-inland"></span> Inland XC Zone</div>
   <div class="legend-item"><span class="zone-airspace"></span> NZ Airspace</div>
@@ -1653,8 +1653,13 @@ function makeMarker(color, border, size, glow) {
     iconSize: [size, size], iconAnchor: [size/2, size/2], popupAnchor: [0, -(size/2+4)]
   });
 }
-var coastalIcon  = makeMarker('#00D4FF', '#FFFFFF', 18, 'rgba(0,212,255,0.6)');
-var inlandIcon   = makeMarker('#00FF88', '#FFFFFF', 16, 'rgba(0,255,136,0.5)');
+// take-off markers: the same gold "L" as the Site plan builder, with a coastal (blue) or inland (green) ring
+function launchIcon(ring) {
+  return L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -16],
+    html: '<div class="tko" style="width:28px;height:28px;border-radius:50%;background:#F5A623;color:#0D1117;display:flex;align-items:center;justify-content:center;font:bold 13px Arial,sans-serif;border:2px solid #fff;box-shadow:0 0 0 3px ' + ring + ',0 2px 6px rgba(0,0,0,.7)">L</div>' });
+}
+var coastalIcon  = launchIcon('#00B4D8');
+var inlandIcon   = launchIcon('#2E9E4F');
 
 var layerCoastal   = L.layerGroup().addTo(map);
 var layerInland    = L.layerGroup().addTo(map);

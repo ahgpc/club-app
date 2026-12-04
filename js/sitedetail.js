@@ -67,6 +67,51 @@ export function start(map, L) {
     box.querySelectorAll('[data-sd]').forEach(cb => cb.onchange = () => { pref.off = pref.off || {}; pref.off[cb.dataset.sd] = !cb.checked; savePref(); sync(); });
   }
   map.on('zoomend', sync);
-  C.ready.then(() => { if (C.mode !== 'local') C.watch('sites', draw); });
+  // ---- club take-off points: where a Site Monitor has moved one (here or in the Site plan builder), every pilot sees it there
+  const marks = {}, items = () => (window.allSiteMarkers || []);
+  const idOf = s => C.siteId(s.name);
+  function place(list) {
+    list.forEach(d => { try { marks[d.id] = { name: d.name, m: JSON.parse(d.markup) }; } catch (e) {} });
+    items().forEach(it => { const k = marks[idOf(it.site)], ll = k && k.m && k.m.siteLL;
+      if (!it.home) it.home = [it.site.lat, it.site.lng];
+      if (moving && moving.it === it) return;
+      const to = ll || it.home; it.marker.setLatLng(to); it.site.lat = to[0]; it.site.lng = to[1]; });
+  }
+  let moving = null;
+  const bar = document.createElement('div'); bar.id = 'moveBar';
+  bar.style.cssText = 'display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:2000;background:#0D1117;color:#fff;border:2px solid #F5A623;border-radius:14px;padding:12px;width:min(420px,calc(100vw - 20px));font:15px Arial,sans-serif;box-shadow:0 6px 20px #0008;text-align:center';
+  document.body.appendChild(bar);
+  const btn = (id, t, bg, fg) => '<button id="' + id + '" type="button" style="flex:1;min-height:48px;border:0;border-radius:10px;font:bold 16px Arial;background:' + bg + ';color:' + fg + ';cursor:pointer">' + t + '</button>';
+  function startMove(it) {
+    map.closePopup(); moving = { it, from: it.marker.getLatLng() };
+    it.marker.dragging.enable(); it.marker.setOpacity(1);
+    bar.innerHTML = '<div style="margin-bottom:10px"><b style="color:#F5A623">Moving the take-off for ' + esc(it.site.name) + '</b><br>Drag the gold L to the right spot, then Save.</div><div style="display:flex;gap:8px">' + btn('mvSave', '✓ Save', '#F5A623', '#0D1117') + btn('mvCancel', 'Cancel', '#fff', '#0D1117') + '</div>' +
+      (it.home && (Math.abs(it.home[0] - it.marker.getLatLng().lat) > 1e-6 || Math.abs(it.home[1] - it.marker.getLatLng().lng) > 1e-6) ? '<button id="mvReset" type="button" style="margin-top:10px;background:none;border:0;color:#F5A623;text-decoration:underline;font:14px Arial;cursor:pointer">Put it back where it was originally</button>' : '');
+    bar.style.display = 'block'; map.setView(it.marker.getLatLng(), Math.max(map.getZoom(), 16));
+    document.getElementById('mvCancel').onclick = () => endMove(false);
+    document.getElementById('mvSave').onclick = () => endMove(true);
+    const r = document.getElementById('mvReset'); if (r) r.onclick = () => { it.marker.setLatLng(it.home); endMove(true, true); };
+  }
+  async function endMove(save, reset) {
+    const it = moving.it; it.marker.dragging.disable(); bar.style.display = 'none';
+    if (!save) { it.marker.setLatLng(moving.from); moving = null; return; }
+    const ll = it.marker.getLatLng(), id = idOf(it.site), k = marks[id] || { name: it.site.name, m: { features: [], title: it.site.name, by: '', date: '', dir: '', views: { overview: null, detail: null } } };
+    const m = Object.assign({}, k.m, { siteLL: reset ? null : [+ll.lat.toFixed(6), +ll.lng.toFixed(6)] });
+    moving = null;
+    try { await C.put('sites', id, { name: k.name || it.site.name, markup: JSON.stringify(m) }); it.site.lat = ll.lat; it.site.lng = ll.lng; flash(reset ? 'Take-off put back where it was originally.' : 'Take-off saved for everyone: ' + ll.lat.toFixed(6) + ', ' + ll.lng.toFixed(6)); }
+    catch (e) { it.marker.setLatLng([it.site.lat, it.site.lng]); flash('⚠ Not saved — only this site’s Site Monitor or the committee can move it.'); }
+  }
+  function flash(t) { bar.innerHTML = t; bar.style.display = 'block'; clearTimeout(bar._t); bar._t = setTimeout(() => { if (!moving) bar.style.display = 'none'; }, 3500); }
+  // add the Move button under "View Full Site Guide" for people who may change that site
+  map.on('popupopen', e => {
+    const it = items().find(x => x.marker === e.popup._source); if (!it || moving) return;
+    if (!C.canEditSite || !C.canEditSite(idOf(it.site))) return;
+    const el = e.popup.getElement().querySelector('.leaflet-popup-content'); if (!el || el.querySelector('.mvBtn')) return;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'mvBtn'; b.textContent = '✥ Move this take-off';
+    b.style.cssText = 'display:block;margin-top:8px;padding:6px 13px;background:#fff;color:#0D1117;border:2px solid #0D1117;border-radius:3px;font:bold 11px Arial;cursor:pointer';
+    b.onclick = () => startMove(it); el.appendChild(b); try { e.popup._updateLayout(); e.popup._updatePosition(); } catch (x) {}
+  });
+  C.ready.then(() => { if (C.mode !== 'local') C.watch('sites', l => { draw(l); place(l); }); });
+  window.__takeoff = { startMove, marks, get moving() { return moving; } };
   window.__siteDetail = { counts, groups, pref, MINZ };
 }
