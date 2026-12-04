@@ -4,6 +4,7 @@
 // Pages use window.AHGPC (set below) so classic scripts can reach it too.
 import { firebaseConfig } from './firebase-config.js';
 
+export const canon = e => { e = String(e || '').trim().toLowerCase(); const m = /^([^@]+)@(gmail|googlemail)\.com$/.exec(e); return m ? m[1].split('+')[0].replace(/\./g, '') + '@gmail.com' : e; };
 const lower = s => String(s || '').trim().toLowerCase();
 export const siteId = name => lower(name).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'site';
 const listeners = { auth: [], status: [], access: [] };
@@ -13,7 +14,7 @@ const delay = ms => new Promise(r => setTimeout(r, ms));
 const mode = firebaseConfig && firebaseConfig.apiKey ? 'firebase' : 'local';
 
 const C = {
-  mode, user: null, access: null, siteId,
+  mode, user: null, access: null, siteId, canon,
   on(ev, cb) { (listeners[ev] = listeners[ev] || []).push(cb); if (ev === 'auth' && C._authKnown) cb(C.user); },
   role() { return (C.access && C.access.role) || ''; },
   isAdmin() { return C.role() === 'admin'; },
@@ -122,7 +123,7 @@ async function firebaseBackend() {
   await new Promise(res => {
     let unMe = null;
     U.onAuthStateChanged(auth, async u => {
-      const ru = u && u.email ? { uid: u.uid, email: lower(u.email), name: u.displayName || u.email.split('@')[0], verified: !!u.emailVerified } : null;
+      const ru = u && u.email ? { uid: u.uid, email: canon(u.email), name: u.displayName || u.email.split('@')[0], verified: !!u.emailVerified } : null;
       await loadAll(ru); C._authKnown = true; emit('auth', C.user); res();
       // an administrator may change this person's role or initials while they have the app open
       if (unMe) { unMe(); unMe = null; }

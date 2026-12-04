@@ -452,6 +452,9 @@ with sync_playwright() as p:
     h.click('#viewAsBar'); h.wait_for_timeout(1500)
     nav(h, 'index.html'); no_install(h)
     check('back as Administrator on the home screen', h.is_visible('#adminBox') and h.locator('#viewAsBar').count() == 0)
+    DB['access']['jo.bloggs@gmail.com'.replace('.', '', 1)] = {'role': 'committee', 'sites': [], 'initials': 'JB'}
+    gd = page(ctx(mock=True), '?as=Jo.Bloggs@gmail.com'); gd.wait_for_timeout(1500); no_install(gd)
+    check('Gmail with or without dots is the same person', 'Committee' in gd.inner_text('#acct'), gd.inner_text('#acct'))
     hv2 = page(B, '?as=robbo@example.com'); hv2.wait_for_timeout(900); no_install(hv2)
     hv2.evaluate("sessionStorage.setItem('ahgpc-viewas', JSON.stringify({role:'committee'}))"); hv2.reload(); hv2.wait_for_timeout(1200)
     check('someone who is not an administrator cannot use View as', hv2.locator('#viewAsBar').count() == 0 and 'Site Monitor' in hv2.inner_text('#acct'))

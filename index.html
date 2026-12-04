@@ -261,7 +261,7 @@ function renderAdmin() {
   });
 }
 $('addAcc').onclick = async () => {
-  const em = $('newEmail').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(em)) { toast('Enter an email address.'); return; }
+  const em = C.canon($('newEmail').value); if (!/^\S+@\S+\.\S+$/.test(em)) { toast('Enter an email address.'); return; }
   const nm = $('newEmail').dataset.name || '';
   try { const rec = { role: $('newRole').value, sites: [], added: new Date().toISOString(), addedBy: (C.realUser || C.user).email }; if (nm) rec.name = nm;
     await C.put('access', em, rec); $('newEmail').value = ''; $('memPick').value = ''; $('memInfo').textContent = ''; delete $('newEmail').dataset.name;

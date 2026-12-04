@@ -1,19 +1,20 @@
 // Test stand-in for js/cloud.js (the automated tests swap it in). Talks to /__db/ on the test server, which
 // applies the same permissions as firestore.rules. Who you are comes from ?as=email in the address.
 import * as VA from '../js/viewas.js';
+export const canon = e => { e = String(e || '').trim().toLowerCase(); const m = /^([^@]+)@(gmail|googlemail)\.com$/.exec(e); return m ? m[1].split('+')[0].replace(/\./g, '') + '@gmail.com' : e; };
 const lower = s => String(s || '').trim().toLowerCase();
 export const siteId = name => lower(name).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'site';
 const listeners = { auth: [], status: [], access: [] };
 const emit = (ev, v) => (listeners[ev] || []).forEach(f => f(v));
 const q = new URLSearchParams(location.search);
 if (q.get('as') !== null) { if (q.get('as')) sessionStorage.setItem('mock-as', q.get('as')); else sessionStorage.removeItem('mock-as'); }
-const email = lower(sessionStorage.getItem('mock-as'));
+const email = canon(sessionStorage.getItem('mock-as'));
 window.__offline = false;
 const api = (method, path, body) => window.__offline ? Promise.reject(new Error('offline')) :
   fetch('/__db/' + path, { method, headers: { 'content-type': 'application/json', 'x-as': email }, body: body ? JSON.stringify(body) : undefined });
 const outbox = [];   // like Firestore's offline queue: kept on the device and sent when the signal is back
 const C = {
-  mode: 'firebase', user: email ? { uid: email, email, name: email.split('@')[0], verified: true } : null, access: null, siteId, _pending: 0,
+  mode: 'firebase', canon, user: email ? { uid: email, email, name: email.split('@')[0], verified: true } : null, access: null, siteId, _pending: 0,
   on(ev, cb) { listeners[ev].push(cb); },
   role() { return (C.access && C.access.role) || ''; },
   isAdmin() { return C.role() === 'admin'; }, isCommittee() { return ['admin', 'committee'].includes(C.role()); }, isTeam() { return ['admin', 'committee', 'monitor'].includes(C.role()); },

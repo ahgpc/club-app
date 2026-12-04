@@ -20,7 +20,9 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
     function signedIn() { return request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true; }
-    function me() { return request.auth.token.email.lower(); }
+    // Gmail ignores dots (anatoly.lit@ and anatolylit@ are the same mailbox), so Gmail addresses are kept without dots
+    function canon(e) { return e.matches('^[^@]+@(gmail|googlemail)[.]com$') ? e.split('@')[0].replace('[.]', '') + '@gmail.com' : e; }
+    function me() { return canon(request.auth.token.email.lower()); }
     function accPath() { return /databases/$(db)/documents/access/$(me()); }
     function hasAcc() { return signedIn() && exists(accPath()); }
     function acc() { return get(accPath()).data; }
