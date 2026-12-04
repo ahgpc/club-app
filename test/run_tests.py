@@ -16,7 +16,7 @@ TYPES = {'.html': 'text/html', '.js': 'application/javascript', '.mjs': 'applica
          '.pdf': 'application/pdf', '.webmanifest': 'application/manifest+json'}
 
 DB = {'access': {'tony@cloudbase.org.nz': {'role': 'admin', 'sites': []}, 'robbo@example.com': {'role': 'monitor', 'sites': ['te-arai-point']},
-                 'sam@example.com': {'role': 'committee', 'sites': []}}, 'sites': {}, 'packs': {}, 'people': {}, 'workdays': {},
+                 'sam@example.com': {'role': 'committee', 'sites': []}}, 'sites': {}, 'packs': {}, 'people': {}, 'workdays': {}, 'admin': {},
       'actions': {}, 'updates': {}, 'roster': {}, 'hub': {}, 'decisions': {}, 'further': {}, 'incidents': {}, 'notes': {}, 'log': {}}
 STAT = ['Open', 'In progress', 'Blocked', 'Done', 'Closed']
 COMMITTEE_COLLS = ('actions', 'updates', 'roster', 'hub', 'decisions', 'further', 'incidents', 'notes')
@@ -37,7 +37,7 @@ def affected(old, new): return {k for k in set(old) | set(new) if old.get(k, obj
 def ok_role(d): return d.get('role') in ('admin', 'committee', 'monitor') and isinstance(d.get('sites', []), list) and ('initials' not in d or (isinstance(d['initials'], str) and re.match(r'^[A-Z]{0,4}$', d['initials'])))
 def may_read(coll, who):
     if coll == 'sites': return True
-    if coll == 'access' or coll == 'log': return role(who) == 'admin'
+    if coll in ('access', 'log', 'admin'): return role(who) == 'admin'
     if coll in ('packs', 'people', 'workdays'): return team(who)
     if coll in COMMITTEE_COLLS: return committee(who)
     return False
@@ -47,6 +47,7 @@ def may_get(coll, sid, who):
 def may_write(coll, sid, who, old, new):   # new is None for a delete; mirrors firestore.rules
     adm = role(who) == 'admin'
     if coll == 'access': return (adm and sid != who) if new is None else (adm and ok_role(new))
+    if coll == 'admin': return adm
     if coll == 'sites': return adm if new is None else can_site(who, sid)
     if coll == 'packs': return adm if new is None else can_site(who, sid)
     if coll == 'people': return committee(who) if new is None else team(who)
@@ -235,6 +236,15 @@ with sync_playwright() as p:
     check('admin sees access list', h.is_visible('#adminBox') and h.locator('#accRows tr').count() >= 3)
     h.fill('#newEmail', 'jeremy@example.com'); h.select_option('#newRole', 'monitor'); h.click('#addAcc'); h.wait_for_timeout(1500)
     check('admin adds a site monitor', DB['access'].get('jeremy@example.com', {}).get('role') == 'monitor')
+    h.set_input_files('#memFile', files=[{'name': 'members.json', 'mimeType': 'application/json', 'buffer': json.dumps([{'name': 'Kiri Pilot', 'email': 'kiri@example.com', 'phone': '021 555 0202'}, {'name': 'Ben Flyer', 'email': '', 'phone': ''}]).encode()}]); h.wait_for_timeout(1500)
+    check('admin loads the member list: emails for administrators only, names for the team', DB['admin'].get('members', {}).get('count') == 2 and 'kiri@example.com' not in DB['packs']['_members']['pack'] and 'Kiri Pilot' in DB['packs']['_members']['pack'])
+    check('…Site Monitors cannot read member emails', not may_read('admin', 'robbo@example.com') and not may_write('admin', 'members', 'robbo@example.com', None, {'list': []}))
+    h.fill('#memPick', 'Kiri Pilot'); h.dispatch_event('#memPick', 'input'); h.wait_for_timeout(200)
+    check('picking a member fills in their email', h.input_value('#newEmail') == 'kiri@example.com' and 'kiri@example.com' in h.inner_text('#memInfo'))
+    h.select_option('#newRole', 'monitor'); h.click('#addAcc'); h.wait_for_timeout(1500)
+    check('…Add approves them straight away', DB['access'].get('kiri@example.com', {}).get('role') == 'monitor' and DB['access']['kiri@example.com'].get('name') == 'Kiri Pilot')
+    check('…and offers to send their link by WhatsApp with the message ready', 'wa.me/6421' in h.get_attribute('#inviteBox a.gold', 'href') and 'kiri%40example.com' in h.get_attribute('#inviteBox a.gold', 'href'), h.get_attribute('#inviteBox a.gold', 'href'))
+    check('every person in the list has a send-invitation button', h.locator('#accRows [data-inv]').count() == h.locator('#accRows tr[data-id]').count())
     h.screenshot(path=f'{OUT}/home-admin.png', full_page=True)
     hv = page(B, '?as=robbo@example.com'); hv.wait_for_timeout(800); no_install(hv)
     check('monitor does not see access list', not hv.is_visible('#adminBox'))
@@ -293,6 +303,16 @@ with sync_playwright() as p:
     check('…with the site plan drawn', w.locator('#pkmap.leaflet-container').count() == 1 and w.locator('#pkmap .mk').count() >= 1)
     check('…and no sideways scroll', w.evaluate('document.documentElement.scrollWidth <= innerWidth'))
     w.screenshot(path=f'{OUT}/pack-phone.png', full_page=True)
+    check('GPS points open Google Maps', w.locator('#view a.gps[href*="google.com/maps"]').count() >= 3)
+    check('Emergency 111 heading on the card and in contacts', w.locator('.e111h').count() == 1 and w.locator('.con.c111').count() >= 1 and '—' not in w.inner_text('.con.c111 >> nth=0'))
+    w.evaluate("document.getElementById('sec-work').open = true; window.scrollTo(0, 900)"); w.wait_for_timeout(200); y0 = w.evaluate('scrollY')
+    w.evaluate("[...document.querySelectorAll('a[data-ref^=\"sa:\"]')].find(a=>a.dataset.ref==='sa:7.2b').click()"); w.wait_for_timeout(700)
+    check('§7.2b jumps to the site plan', w.evaluate("document.getElementById('sec-plan').open"))
+    w.go_back(); w.wait_for_timeout(700)
+    check('…and Back returns to the same spot', abs(w.evaluate('scrollY') - y0) < 60 and w.locator('#sec-work').count() == 1, (y0, w.evaluate('scrollY')))
+    w.evaluate("document.querySelector('a[data-ref=\"sm01\"]').click()"); w.wait_for_timeout(500)
+    check('SM-01 link from the pack shows what the form asks', 'Go / no-go' in w.inner_text('#view') or 'go / no-go' in w.inner_text('#view').lower())
+    w.go_back(); w.wait_for_timeout(500)
     w.go_back(); w.wait_for_timeout(500)
     check('phone Back steps back one screen (pack → site)', w.locator('#newDay').count() == 1 and 'workday.html' in w.url)
     w.click('#newDay'); w.wait_for_timeout(1200)
@@ -349,7 +369,13 @@ with sync_playwright() as p:
     check('reloading the page keeps your place', w.locator('.rodoc').count() == 1)
     w.go_back(); w.wait_for_timeout(400); w.go_back(); w.wait_for_timeout(400); w.go_back(); w.wait_for_timeout(600)
     check('Back, Back, Back returns to the site list without leaving the app', w.locator('[data-site]').count() >= 1 and 'workday.html' in w.url, w.url)
+    DB['packs']['_members'] = {'name': '_members', 'pack': json.dumps([{'name': 'Aroha Member', 'phone': '021 555 0101'}, {'name': 'Mark Cousens', 'phone': ''}])}
+    w.wait_for_timeout(900)
     w.click('#goPeople'); w.wait_for_timeout(400)
+    check('SM-03: one line per training level', w.locator('.note.lvl > div').count() >= 4)
+    check('…member names offered as you type', w.locator('#memList option[value="Aroha Member"]').count() == 1)
+    w.fill('#ppName', 'Aroha Member'); w.dispatch_event('#ppName', 'input'); w.wait_for_timeout(100)
+    check('…and their phone filled from the member list', w.input_value('#ppPhone') == '021 555 0101')
     w.evaluate("document.querySelector('details[data-pp=\"New Helper\"]').open = true"); w.select_option('details[data-pp="New Helper"] [data-lv="ts02"]', 'L'); w.wait_for_timeout(1200)
     check('SM-03: tool level set on the phone is saved for the team', DB['people']['new-helper'].get('lv', {}).get('ts02') == 'L' and DB['people']['new-helper'].get('lvBy'))
     check('no script errors in work days', not w._errs, w._errs[:3])

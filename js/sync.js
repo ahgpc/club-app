@@ -144,7 +144,7 @@ if (C.mode !== 'local') {
     if (unP) { unP(); unP = null; } if (unK) { unK(); unK = null; } packsReady = false;
     if (C.isTeam()) {
       unK = C.watch('packs', list => {
-        list.forEach(d => { if (d.id === '_contacts') contacts(d.pack); else apply(d.name || nameOf[d.id], 'pack', d.pack); });
+        list.forEach(d => { if (d.id === '_contacts') contacts(d.pack); else if (d.id[0] !== '_') apply(d.name || nameOf[d.id], 'pack', d.pack); });
         packsReady = true;
       });
       unP = C.watch('people', applyPeople);

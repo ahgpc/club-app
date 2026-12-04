@@ -17,7 +17,10 @@ const today = () => { const d = new Date(); return d.getFullYear() + '-' + Strin
 const nowT = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 const nice = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); if (!m) return d || ''; return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); };
 
-const S = { sites: [], packs: {}, marks: {}, days: [], people: [], ready: false };
+const S = { sites: [], packs: {}, marks: {}, days: [], people: [], members: [], ready: false };
+// club member names (from the membership list, loaded by an administrator) so names can be picked, not typed
+const allNames = () => { const seen = new Set(), out = []; S.people.concat(S.members).forEach(p => { const k = String(p.name || '').toLowerCase(); if (k && !seen.has(k)) { seen.add(k); out.push(p.name); } }); return out.sort((a, b) => a.localeCompare(b)); };
+const memberList = () => '<datalist id="memList">' + allNames().filter(n => !S.people.some(p => p.name.toLowerCase() === n.toLowerCase())).map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>';
 let stack = [];                 // screens above the site list: [{v:'site',id}, {v:'day',id}, {v:'form',id,f}, …]
 let cur = null, saveT = null, mapObj = null;
 const top = () => stack[stack.length - 1] || { v: 'home' };
@@ -27,11 +30,32 @@ const formOf = (d, f) => (d && parse(d[f])) || null;
 
 // ---------------------------------------------------------------- moving between screens (the phone's Back steps back one screen)
 function remember() { try { sessionStorage.setItem('ahgpc-wd-stack', JSON.stringify(stack)); } catch (e) {} }
+let homeY = 0;
 function push(view) {
-  flush(); stack.push(view); remember();
-  Nav.open('wd' + stack.length, () => { flush(); stack.pop(); remember(); cur = null; render(); });
+  flush();
+  const cur0 = stack[stack.length - 1]; if (cur0) cur0.y = scrollY; else homeY = scrollY;   // so Back returns to the same spot
+  stack.push(view); remember();
+  Nav.open('wd' + stack.length, popped);
   cur = null; render(); scrollTo(0, 0);
 }
+function popped() { flush(); stack.pop(); remember(); cur = null; render(); const t = stack[stack.length - 1]; const y = t ? t.y : homeY; requestAnimationFrame(() => scrollTo(0, y || 0)); }
+// tapping a reference (SM-01, SM-03, Site Annex §5, §7.2b, SMP-00 §13, TS-02 …) takes you there; Back brings you back
+function follow(ref) {
+  const t = top(), here = stack.slice().reverse(), day = here.find(x => x.v === 'day' || x.v === 'form' || x.v === 'print');
+  const site = (here.find(x => x.v === 'pack' || x.v === 'site') || {}).id || (day && dayOf(day.id) && dayOf(day.id).siteId);
+  if (/^(smp|ts)/.test(ref)) { window.open(P.refPdf(ref), '_blank'); return; }
+  if (ref === 'sm03') { push({ v: 'people' }); return; }
+  if (/^sm0[1245]$/.test(ref)) {
+    if (day && dayOf(day.id)) { const d = dayOf(day.id); if (ref === 'sm04') push({ v: 'form', id: d.id, f: 'sm04', n: (formOf(d, 'sm04') || []).length }); else push({ v: 'form', id: d.id, f: ref }); }
+    else push({ v: 'formref', f: ref, site });
+    return;
+  }
+  if (ref.startsWith('sa:')) {
+    const k = P.annexSection(ref.slice(3)); if (!site || !S.packs[site]) { toast('Open a site first to see its Site Annex.'); return; }
+    push({ v: 'pack', id: site, open: k }); return;
+  }
+}
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[data-ref]'); if (!a) return; e.preventDefault(); follow(a.dataset.ref); });
 function back() { history.back(); }
 function render() {
   const t = top(), v = $('view');
@@ -46,7 +70,7 @@ function render() {
       '<a class="big gold" href="index.html">' + (C.user ? '‹ Back to the club app' : 'Go to the home screen to sign in') + '</a><a class="big line" href="map.html">🗺 Open the flying sites map</a>'); return;
   }
   if (!S.ready) { v.innerHTML = '<div class="loading">Loading…</div>'; return; }
-  ({ home: vHome, site: vSite, pack: vPack, day: vDay, form: vForm, print: vPrint, people: vPeople }[t.v] || vHome)(t, v);
+  ({ home: vHome, site: vSite, pack: vPack, day: vDay, form: vForm, print: vPrint, people: vPeople, formref: vFormRef }[t.v] || vHome)(t, v);
   Nav.wireBack(v);
 }
 const hero = (ic, h, p) => '<div class="hero"><div class="hic">' + ic + '</div><h2>' + h + '</h2><p>' + p + '</p></div>';
@@ -106,28 +130,34 @@ function vSite(t, v) {
 }
 
 // ---------------------------------------------------------------- 3. the site pack on screen
-function sect(title, body, open) { return body ? '<details class="pk"' + (open ? ' open' : '') + '><summary>' + title + '</summary><div class="pkb">' + body + '</div></details>' : ''; }
-const kv = rows => { const r = rows.filter(x => x[1] && String(x[1]).trim()); return r.length ? '<dl class="kv">' + r.map(x => '<dt>' + esc(x[0]) + '</dt><dd>' + fmt(x[1]) + '</dd>').join('') + '</dl>' : ''; };
+function sect(title, body, open, key) { return body ? '<details class="pk"' + (key ? ' id="sec-' + key + '"' : '') + (open ? ' open' : '') + '><summary>' + title + '</summary><div class="pkb">' + body + '</div></details>' : ''; }
+const PLACE = /^(Address|Nearest ED|Nearest hospital|Nearest AED|First aid kit|Fire extinguisher|Ambulance meeting point|Parking GPS|Launch GPS|Launch \/ work site GPS|Meeting point)/i;
+const val = (k, x) => PLACE.test(k) ? P.place(x) : fmt(x);
+const kv = rows => { const r = rows.filter(x => x[1] && String(x[1]).trim()); return r.length ? '<dl class="kv">' + r.map(x => '<dt>' + esc(x[0]) + '</dt><dd>' + val(x[0], x[1]) + '</dd>').join('') + '</dl>' : ''; };
+// a contact row: "—" names and values are placeholders from the paper form
+const conRow = c => { const name = String(c[0] || '').trim(), rest = [c[1], c[2]].map(x => String(x || '').trim()).filter(x => x && x !== '—');
+  const n = (/^[—-]?$/.test(name) && rest.includes('111')) ? 'Emergency — Police / Fire / Ambulance' : name;
+  return '<div class="con' + (rest.includes('111') ? ' c111' : '') + '"><div class="cn">' + esc(n) + '</div><div class="cp">' + fmt(rest.join(' · ')) + '</div></div>'; };
 const ul = a => { const l = (a || []).filter(x => x && String(x).trim()); return l.length ? '<ul class="plan">' + l.map(x => '<li>' + fmt(x) + '</li>').join('') + '</ul>' : ''; };
 function packHTML(p, id) {
   const tk = p.ticks || {}, cc = P.pv(p, 'card_con') || [];
-  const card = '<div class="qrc"><div class="qrh">Quick reference card</div>' + P.lines(P.pv(p, 'card_info')).map(l => { const i = l.indexOf(': '); return i > 0 ? '<div class="qrl"><b>' + esc(l.slice(0, i)) + '</b><span>' + fmt(l.slice(i + 2)) + '</span></div>' : '<div class="qrl"><span>' + fmt(l) + '</span></div>'; }).join('') + '</div>' +
-    '<div class="e111">' + fmt(P.pv(p, 'call111')) + '<a class="big red111" href="tel:111">📞 Call 111</a></div>' +
+  const card = '<div class="qrc"><div class="qrh">Quick reference card</div>' + P.lines(P.pv(p, 'card_info')).map(l => { const i = l.indexOf(': '); return i > 0 ? '<div class="qrl"><b>' + esc(l.slice(0, i)) + '</b><span>' + val(l.slice(0, i), l.slice(i + 2)) + '</span></div>' : '<div class="qrl"><span>' + fmt(l) + '</span></div>'; }).join('') + '</div>' +
+    '<div class="e111"><div class="e111h">🚨 Emergency — call 111</div>' + fmt(P.pv(p, 'call111')) + '<a class="big red111" href="tel:111">📞 Call 111</a></div>' +
     (cc.length ? '<div class="cons">' + cc.map(r => '<div class="con"><div class="cr">' + esc(r[0]) + '</div><div class="cn">' + esc(r[1]) + '</div><div class="cp">' + fmt(r[2]) + '</div></div>').join('') + '</div>' : '') +
     (p.dir_link ? '<a class="big line" href="' + esc(p.dir_link) + '" target="_blank" rel="noopener">🧭 Directions to the car park</a>' : '');
   const haz = (p.haz || []).filter(r => r && (r[0] || r[1]));
   return card +
-    sect('🚫 Site rules', '<div class="rules">' + P.lines(P.pv(p, 'rules')).map(l => '<p>' + fmt(l) + '</p>').join('') + '</div>', true) +
-    sect('🗓 ' + esc(P.pv(p, 'steps_title')), P.lines(P.pv(p, 'steps')).map(l => '<p>' + fmt(l) + '</p>').join('')) +
-    sect('📍 The site and permission', kv([['Site', p.site_full || p.site], ['Region', p.region], ['Launch and landing areas', p.areas], ['Landowner', p.owner_org], ['Permission', p.permission], ['Site Monitor', [p.sm, p.sm_ph].filter(Boolean).join(' · ')], ['Alternate', [p.alt, p.alt_ph].filter(Boolean).join(' · ')], ['Review', p.review], ['Prepared by', p.prep]])) +
-    sect('📣 Who to notify, and conditions', kv([['Who must be notified', p.notify_who], ['Notice', p.notice], ['Phone', p.notify_ph], ['How', p.notify_how], ['Report incidents to', p.landowner_notify]]) + (p.conditions ? '<div class="sub">Permission conditions</div>' + ul(P.lines(p.conditions).map(l => l.replace(/^\d+\.\s*/, ''))) : '')) +
-    sect('🧰 Work areas and tools', kv([['Approved maintenance areas', p.work_areas], ['Tool notes', p.tool_notes], ['Cuttings', p.cuttings]]) + ((tk.tools || []).length ? '<div class="sub">Approved tools</div>' + ul(tk.tools) : '') + ((tk.chainsaw || []).length ? '<p><b>Chainsaw:</b> ' + esc(tk.chainsaw.join(', ')) + '</p>' : '')) +
-    sect('⚠ Hazards and controls', (haz.length ? haz.map(r => '<div class="hz"><div class="hzh"><b>' + fmt(r[0]) + '</b>' + (r[2] ? '<span class="pill sm risk-' + esc(String(r[2]).toLowerCase()) + '">' + esc(r[2]) + '</span>' : '') + '</div><div>' + fmt(r[1]) + '</div></div>').join('') : '') + ((tk.haz || []).length ? '<div class="sub">Also at this site</div>' + ul(tk.haz) : '')) +
-    sect('🐦 Wildlife and environment', kv([['Wildlife and biosecurity', p.wildlife], ['Season', p.season], ['Kauri', (tk.kauri || []).join(', ')]])) +
-    sect('🚗 Getting there', kv([['Address', p.address], ['Route', p.route], ['Gate / hours', p.gate], ['Walk-in', p.walkin], ['Parking GPS', p.park_gps], ['Access', (tk.access || []).join(', ')], ['Notes', p.plan_notes]])) +
-    sect('🚑 Emergency', kv([['Launch / work site GPS', p.gps], ['Ambulance meeting point', [p.meet, p.meet_gps].filter(Boolean).join(' · ')], ['Nearest hospital / medical', p.hospital], ['Nearest AED', p.aed], ['First aid kit', p.fak], ['Fire extinguisher', p.ext], ['Cell coverage', (tk.cell || []).join(', ')]])) +
-    sect('☎ Contacts', (p.con || []).filter(c => c && (c[0] || c[1] || c[2])).map(c => '<div class="con"><div class="cn">' + esc(c[0]) + '</div><div class="cp">' + fmt([c[1], c[2]].filter(Boolean).join(' · ')) + '</div></div>').join('')) +
-    sect('🗺 Site plan', '<div id="pkmap"></div><div id="pklegend" class="legend"></div>', true);
+    sect('🚫 Site rules', '<div class="rules">' + P.lines(P.pv(p, 'rules')).map(l => '<p>' + fmt(l) + '</p>').join('') + '</div>', true, 'rules') +
+    sect('🗓 ' + esc(P.pv(p, 'steps_title')), P.lines(P.pv(p, 'steps')).map(l => '<p>' + fmt(l) + '</p>').join(''), false, 'steps') +
+    sect('📍 The site and permission', kv([['Site', p.site_full || p.site], ['Region', p.region], ['Launch and landing areas', p.areas], ['Landowner', p.owner_org], ['Permission', p.permission], ['Site Monitor', [p.sm, p.sm_ph].filter(Boolean).join(' · ')], ['Alternate', [p.alt, p.alt_ph].filter(Boolean).join(' · ')], ['Review', p.review], ['Prepared by', p.prep]]), false, 'site') +
+    sect('📣 Who to notify, and conditions', kv([['Who must be notified', p.notify_who], ['Notice', p.notice], ['Phone', p.notify_ph], ['How', p.notify_how], ['Report incidents to', p.landowner_notify]]) + (p.conditions ? '<div class="sub">Permission conditions</div>' + ul(P.lines(p.conditions).map(l => l.replace(/^\d+\.\s*/, ''))) : ''), false, 'notify') +
+    sect('🧰 Work areas and tools', kv([['Approved maintenance areas', p.work_areas], ['Tool notes', p.tool_notes], ['Cuttings', p.cuttings]]) + ((tk.tools || []).length ? '<div class="sub">Approved tools</div>' + ul(tk.tools) : '') + ((tk.chainsaw || []).length ? '<p><b>Chainsaw:</b> ' + esc(tk.chainsaw.join(', ')) + '</p>' : ''), false, 'work') +
+    sect('⚠ Hazards and controls', (haz.length ? haz.map(r => '<div class="hz"><div class="hzh"><b>' + fmt(r[0]) + '</b>' + (r[2] ? '<span class="pill sm risk-' + esc(String(r[2]).toLowerCase()) + '">' + esc(r[2]) + '</span>' : '') + '</div><div>' + fmt(r[1]) + '</div></div>').join('') : '') + ((tk.haz || []).length ? '<div class="sub">Also at this site</div>' + ul(tk.haz) : ''), false, 'haz') +
+    sect('🐦 Wildlife and environment', kv([['Wildlife and biosecurity', p.wildlife], ['Season', p.season], ['Kauri', (tk.kauri || []).join(', ')]]), false, 'wild') +
+    sect('🚗 Getting there', kv([['Address', p.address], ['Route', p.route], ['Gate / hours', p.gate], ['Walk-in', p.walkin], ['Parking GPS', p.park_gps], ['Access', (tk.access || []).join(', ')], ['Notes', p.plan_notes]]), false, 'getting') +
+    sect('🚑 Emergency', kv([['Launch / work site GPS', p.gps], ['Ambulance meeting point', [p.meet, p.meet_gps].filter(Boolean).join(' · ')], ['Nearest hospital / medical', p.hospital], ['Nearest AED', p.aed], ['First aid kit', p.fak], ['Fire extinguisher', p.ext], ['Cell coverage', (tk.cell || []).join(', ')]]), false, 'emerg') +
+    sect('☎ Contacts', (p.con || []).filter(c => c && (c[0] || c[1] || c[2])).map(conRow).join(''), false, 'contacts') +
+    sect('🗺 Site plan', '<div id="pkmap"></div><div id="pklegend" class="legend"></div>', true, 'plan');
 }
 function vPack(t, v) {
   const p = S.packs[t.id]; if (!p) { v.innerHTML = backBtn() + '<div class="empty">No site pack for this site yet.</div>'; wireUp(v); return; }
@@ -136,6 +166,7 @@ function vPack(t, v) {
   wireUp(v);
   $('pkPrint').onclick = () => { v.querySelectorAll('details.pk').forEach(d => { d.open = true; }); setTimeout(() => window.print(), 300); };
   drawPlan(t.id);
+  if (t.open && t.y === undefined) { const d = $('sec-' + t.open); if (d) { d.open = true; d.classList.add('flash'); setTimeout(() => d.scrollIntoView({ block: 'start' }), 60); if (t.open === 'plan' && mapObj) setTimeout(() => mapObj.invalidateSize(), 300); } }
 }
 function drawPlan(id) {
   const box = $('pkmap'), m = S.marks[id]; if (!box || !window.L) return;
@@ -207,15 +238,15 @@ function vDay(t, v) {
 function field(it, o) {
   const [kind, k, label, a] = it, val = o[k] == null ? '' : o[k];
   if (kind === 'h') return '<h3 class="sec">' + esc(k) + '</h3>';
-  if (kind === 'h2') return '<div class="fh2">' + esc(k) + '</div>' + (label ? '<div class="hintl">' + esc(label) + '</div>' : '');
-  const lab = label ? '<label class="lbl" for="f_' + k + '">' + esc(label) + '</label>' : '';
+  if (kind === 'h2') return '<div class="fh2">' + esc(k) + '</div>' + (label ? '<div class="hintl">' + fmt(label) + '</div>' : '');
+  const lab = label ? '<label class="lbl" for="f_' + k + '">' + fmt(label) + '</label>' : '';
   if (kind === 'area') return lab + '<textarea id="f_' + k + '" data-k="' + k + '" rows="3" placeholder="' + esc(a || '') + '">' + esc(val) + '</textarea>';
   if (kind === 'time') return lab + '<div class="withbtn"><input type="time" id="f_' + k + '" data-k="' + k + '" value="' + esc(val) + '"><button class="nowb" type="button" data-now="' + k + '">Now</button></div>';
   if (kind === 'date') return lab + '<div class="withbtn"><input type="date" id="f_' + k + '" data-k="' + k + '" value="' + esc(val) + '"><button class="nowb" type="button" data-today="' + k + '">Today</button></div>';
   if (kind === 'text' || kind === 'tel' || kind === 'num') return lab + '<input type="' + (kind === 'num' ? 'number' : kind) + '"' + (kind === 'num' ? ' inputmode="decimal" min="0" step="any"' : '') + ' id="f_' + k + '" data-k="' + k + '" value="' + esc(val) + '" placeholder="' + esc(a || '') + '">';
   if (kind === 'choice') return '<div class="lbl">' + esc(label) + '</div><div class="seg wrap" data-choice="' + k + '">' + a.map(x => '<button type="button" data-v="' + esc(x) + '"' + (val === x ? ' class="on"' : '') + '>' + esc(x) + '</button>').join('') + '</div>';
   if (kind === 'checks') { const c = o[k] || {}, all = a.concat(Object.keys(c).filter(x => !a.includes(x)));
-    return (label ? '<div class="lbl">' + esc(label) + '</div>' : '') + '<div class="cks" data-checks="' + k + '">' + all.map(x => '<label class="tick"><input type="checkbox" data-l="' + esc(x) + '"' + (c[x] ? ' checked' : '') + '><span>' + esc(x) + '</span></label>').join('') +
+    return (label ? '<div class="lbl">' + esc(label) + '</div>' : '') + '<div class="cks" data-checks="' + k + '">' + all.map(x => '<label class="tick"><input type="checkbox" data-l="' + esc(x) + '"' + (c[x] ? ' checked' : '') + '><span>' + fmt(x) + '</span></label>').join('') +
       '<div class="withbtn addrow"><input type="text" data-addto="' + k + '" placeholder="Add another…" aria-label="Add another"><button class="nowb" type="button" data-addbtn="' + k + '">Add</button></div></div>'; }
   if (kind === 'rows') { const rows = o[k] || [];
     return (label ? '<div class="lbl">' + esc(label) + '</div>' : '') + '<div data-rows="' + k + '">' + rows.map((r, i) => '<div class="rowc"><button class="rdel" type="button" data-rdel="' + i + '" aria-label="Remove">✕</button>' + a.map(c => '<label class="sl">' + esc(c[1]) + '</label><input type="text" data-c="' + c[0] + '" data-i="' + i + '" value="' + esc(r[c[0]] || '') + '">').join('') + '</div>').join('') +
@@ -230,7 +261,7 @@ function field(it, o) {
   return '';
 }
 function signonHTML(o, k) {
-  const reg = o[k] || [], known = S.people.map(p => p.name).filter(n => !reg.some(r => r.name.toLowerCase() === n.toLowerCase()));
+  const reg = o[k] || [], known = allNames().filter(n => !reg.some(r => r.name.toLowerCase() === n.toLowerCase()));
   const person = n => S.people.find(p => p.name.toLowerCase() === String(n).toLowerCase());
   return '<div class="decl">' + esc(P.DECL) + '</div><div data-reg="' + k + '">' +
     (reg.map((r, i) => { const pp = person(r.name);
@@ -295,7 +326,7 @@ function bind(v, o, def, t, d) {
     const add = () => { const n = $('regName').value.replace(/\s+/g, ' ').trim(); if (!n) { toast('Type the person’s name.'); return; }
       if (o[k].some(r => r.name.toLowerCase() === n.toLowerCase())) { toast(esc(n) + ' is already on the list.'); return; }
       o[k].push({ name: n }); ch(true); redo();
-      if (!S.people.some(p => p.name.toLowerCase() === n.toLowerCase())) { const np = { name: n, phone: '', email: '', lv: {} }; S.people.push(np); C.put('people', C.siteId(n), np).catch(() => {}); } };
+      if (!S.people.some(p => p.name.toLowerCase() === n.toLowerCase())) { const mem = S.members.find(m => m.name.toLowerCase() === n.toLowerCase()); const np = { name: n, phone: (mem && mem.phone) || '', email: '', lv: {} }; S.people.push(np); C.put('people', C.siteId(n), np).catch(() => {}); } };
     $('regAdd').onclick = add; $('regName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
     rg.querySelectorAll('[data-on]').forEach(b => b.onclick = () => { const r = o[k][+b.dataset.on]; r.on = nowT(); r.by = (C.realUser || C.user).email; if (!r.inj) r.inj = 'N'; ch(true); redo(); toast(esc(r.name) + ' signed on at ' + r.on + '.'); });
     rg.querySelectorAll('[data-off]').forEach(b => b.onclick = () => { const r = o[k][+b.dataset.off]; r.off = nowT(); ch(true); redo(); toast(esc(r.name) + ' signed off at ' + r.off + '.'); });
@@ -361,21 +392,32 @@ function vPrint(t, v) {
   wireUp(v); $('doPrint').onclick = () => window.print();
 }
 
+// a form looked up from a reference, with no work day open: what it asks, and a way to start one
+function vFormRef(t, v) {
+  const def = P.forms(S.packs[t.site])[t.f]; if (!def) { v.innerHTML = backBtn() + '<div class="empty">Form not found.</div>'; wireUp(v); return; }
+  v.innerHTML = backBtn() + '<div class="hintl">This is what ' + def.code + ' asks. To fill it in, start a work day for the site.</div>' +
+    '<div class="rodoc">' + formRO(def, {}, { site: t.site ? siteName(t.site) : 'Any site', date: '' }) + '</div>' +
+    (t.site ? '<button class="big gold" type="button" id="toSite">Go to ' + esc(siteName(t.site)) + ' work days</button>' : '');
+  wireUp(v); if ($('toSite')) $('toSite').onclick = () => push({ v: 'site', id: t.site });
+}
+
 // ---------------------------------------------------------------- 7. SM-03 tool competency register (the club people list)
 function vPeople(t, v) {
   const q = (t.q || '').toLowerCase(), list = S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).filter(p => !q || p.name.toLowerCase().includes(q));
   v.innerHTML = backBtn() + '<div class="fhead"><span class="fc">SM-03</span><div><h2 class="ttl" style="margin:0">Tool competency register</h2><div class="muted">Who can use which powered tool, and at what level</div></div></div>' +
-    '<div class="note"><b>T</b> Trainer — can train and assess others · <b>I</b> Independent — operates on their own · <b>S</b> Supervised — I or T nearby, checking in · <b>L</b> Learner — I or T alongside at all times. Blank = does not use that tool. Levels are set by the Site Monitor or a Trainer after watching the person use the tool.</div>' +
-    '<div class="card"><label class="lbl" for="ppName" style="margin-top:0">Add a person</label><input type="text" id="ppName" placeholder="Name"><input type="tel" id="ppPhone" placeholder="Phone (optional)" style="margin-top:8px"><button class="big dark" type="button" id="ppAdd">➕ Add to the register</button></div>' +
+    '<div class="note lvl"><div><b>T</b> Trainer — can train and assess others</div><div><b>I</b> Independent — operates on their own</div><div><b>S</b> Supervised — I or T nearby, checking in</div><div><b>L</b> Learner — I or T alongside at all times</div><div class="muted">Blank = does not use that tool. Levels are set by the Site Monitor or a Trainer after watching the person use the tool.</div>' +
+    '<div class="card"><label class="lbl" for="ppName" style="margin-top:0">Add a person</label><input type="text" id="ppName" list="memList" placeholder="Start typing a member’s name" autocomplete="off">' + memberList() + '<input type="tel" id="ppPhone" placeholder="Phone (optional)" style="margin-top:8px"><button class="big dark" type="button" id="ppAdd">➕ Add to the register</button></div>' +
     '<input type="search" id="ppFind" placeholder="Find a person…" value="' + esc(t.q || '') + '" style="margin-top:12px">' +
     (list.map(p => '<details class="pk pp" data-pp="' + esc(p.name) + '"><summary>' + esc(p.name) + '<span class="muted" style="font-weight:normal"> · ' + esc(P.toolSummary(p)) + '</span></summary><div class="pkb">' + (p.phone ? '<p>' + fmt(p.phone) + '</p>' : '') +
       '<div class="lvgrid">' + P.TOOLCOLS.map(c => '<label class="sl">' + c[1] + ' (' + c[2] + ')<select data-lv="' + c[0] + '">' + P.LEVELS.map(l => '<option value="' + l[0] + '"' + (((p.lv || {})[c[0]] || '') === l[0] ? ' selected' : '') + '>' + l[1] + '</option>').join('') + '</select></label>').join('') + '</div>' +
       (p.lvBy ? '<p class="muted">Last set by ' + esc(p.lvBy) + (p.lvDate ? ' on ' + esc(nice(p.lvDate)) : '') + '</p>' : '') + '</div></details>').join('') || '<div class="empty">' + (q ? 'Nobody matches.' : 'Nobody on the register yet.') + '</div>');
   wireUp(v);
+  $('ppName').oninput = () => { const mem = S.members.find(m => m.name.toLowerCase() === $('ppName').value.trim().toLowerCase()); if (mem && mem.phone && !$('ppPhone').value) $('ppPhone').value = mem.phone; };
   $('ppFind').oninput = e => { t.q = e.target.value; const pos = e.target.selectionStart; render(); const f = $('ppFind'); f.focus(); f.setSelectionRange(pos, pos); };
   $('ppAdd').onclick = async () => { const n = $('ppName').value.replace(/\s+/g, ' ').trim(); if (!n) { toast('Type the person’s name.'); return; }
     if (S.people.some(p => p.name.toLowerCase() === n.toLowerCase())) { toast(esc(n) + ' is already on the register.'); return; }
-    const np = { name: n, phone: $('ppPhone').value.trim(), email: '', lv: {} }; S.people.push(np);
+    const mem = S.members.find(m => m.name.toLowerCase() === n.toLowerCase());
+    const np = { name: mem ? mem.name : n, phone: $('ppPhone').value.trim() || (mem && mem.phone) || '', email: '', lv: {} }; S.people.push(np);
     try { await C.put('people', C.siteId(n), np); toast(esc(n) + ' added.'); } catch (e) { toast('Could not add: ' + esc(e.code || e.message)); } render(); };
   v.querySelectorAll('[data-pp]').forEach(box => box.querySelectorAll('[data-lv]').forEach(sel => sel.onchange = async () => {
     const p = S.people.find(x => x.name === box.dataset.pp); if (!p) return; p.lv = Object.assign({}, p.lv); if (sel.value) p.lv[sel.dataset.lv] = sel.value; else delete p.lv[sel.dataset.lv];
@@ -399,7 +441,7 @@ function watch() {
   if (C.isTeam()) {
     let got = 0; const ok = () => { if (++got >= 2) { S.ready = true; if (!restored) { restored = true; restore(); } else render(); } };
     let p1 = false, d1 = false;
-    un.push(C.watch('packs', l => { S.packs = {}; l.forEach(d => { if (d.id !== '_contacts') { const p = parse(d.pack); if (p) S.packs[d.id] = p; } }); if (!p1) { p1 = true; ok(); } else if (['home', 'site'].includes(top().v)) render(); }));
+    un.push(C.watch('packs', l => { S.packs = {}; l.forEach(d => { if (d.id === '_members') { S.members = parse(d.pack) || []; return; } if (d.id[0] !== '_') { const p = parse(d.pack); if (p) S.packs[d.id] = p; } }); if (!p1) { p1 = true; ok(); } else if (['home', 'site'].includes(top().v)) render(); }));
     un.push(C.watch('workdays', l => {
       // keep what is being typed on this phone; take everyone else's changes
       const t = top(), mine = t.v === 'form' ? dayOf(t.id) : null;

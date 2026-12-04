@@ -114,6 +114,10 @@ service cloud.firestore {
         && (isAdmin() || owns(get(/databases/$(db)/documents/actions/$(request.resource.data.a)).data.owner));
       allow delete: if isAdmin();
     }
+    // the club member list with email addresses — administrators only (names and phones for the team are in packs/_members)
+    match /admin/{doc} {
+      allow read, write: if isAdmin();
+    }
     match /roster/{i} {
       allow read: if isCommittee();
       allow write: if isAdmin();

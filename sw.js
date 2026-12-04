@@ -1,6 +1,6 @@
 // AHGPC Club App — works with no signal. Pages and tools are kept on the phone; map pieces and data have their own stores.
 // Change VERSION whenever any file changes so phones pick up the new copy.
-const VERSION = 'ahgpc-app-1.3.4';
+const VERSION = 'ahgpc-app-1.3.6';
 const SHELL = [
   './',
   'index.html',

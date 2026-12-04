@@ -65,11 +65,19 @@
     <h3 class="sec">Access &amp; roles (administrators)</h3>
     <div class="card">
       <p class="muted" style="margin-top:0">Site Monitors can change their own sites. Committee can change every site. Administrators also manage this list. Everyone else can use the app without signing in (view only, or work saved on their own device).</p>
+      <label class="f" for="memPick">Add from the member list — start typing a name</label>
+      <input type="text" id="memPick" list="memNames" placeholder="e.g. Jim Yates" autocomplete="off"><datalist id="memNames"></datalist>
+      <div class="muted" id="memInfo" style="margin-top:4px"></div>
       <div class="row" style="align-items:flex-end">
         <div style="flex:2 1 220px"><label class="f">Email address they sign in with</label><input type="email" id="newEmail" placeholder="name@example.com"></div>
         <div style="flex:1 1 140px"><label class="f">Role</label><select id="newRole"><option value="monitor">Site Monitor</option><option value="committee">Committee</option><option value="admin">Administrator</option></select></div>
         <button class="btn" id="addAcc" type="button">Add</button>
       </div>
+      <div id="inviteBox"></div>
+      <details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Member list: load or update it</summary>
+        <p class="muted">Choose the member list file (the JSON made from the NZHGPA membership export). Names and phone numbers are shared with Site Monitors and the committee for the sign-on sheet and tool register. Email addresses are kept for administrators only.</p>
+        <label class="btn ghost filebtn" style="display:inline-block;position:relative">Choose the member list file<input type="file" id="memFile" accept=".json"></label> <span class="muted" id="memCount"></span>
+      </details>
       <div style="overflow-x:auto;margin-top:12px"><table class="acc"><thead><tr><th>Person</th><th>Role</th><th>Sites they look after</th><th></th></tr></thead><tbody id="accRows"></tbody></table></div>
     </div>
   </div>
@@ -178,9 +186,53 @@ function renderViewAs() {
     C.setViewAs(v);
   });
 }
+// ---------------------------------------------------------------- member list → add someone, and send them their invitation
+let MEM = [], unMem = null;
+function watchMembers() { if (unMem) unMem(); unMem = C.isAdmin() ? C.watch('admin', l => { const d = l.find(x => x.id === 'members'); MEM = d && Array.isArray(d.list) ? d.list : []; paintMembers(); }) : null; }
+function paintMembers() {
+  const have = new Set(ACC.map(a => a.id));
+  $('memNames').innerHTML = MEM.filter(m => !m.email || !have.has(m.email)).map(m => '<option value="' + esc(m.name) + '">' + esc(m.email || 'no email on file') + '</option>').join('');
+  $('memCount').textContent = MEM.length ? MEM.length + ' members loaded' : 'No member list loaded yet';
+}
+$('memPick').oninput = () => {
+  const m = MEM.find(x => x.name.toLowerCase() === $('memPick').value.trim().toLowerCase());
+  $('memInfo').innerHTML = m ? (m.email ? 'Email: <b>' + esc(m.email) + '</b>' : '<b style="color:#B00000">No email on file — type it below.</b>') + (m.phone ? ' · Mobile: ' + esc(m.phone) : '') : '';
+  if (m) { $('newEmail').value = m.email || ''; $('newEmail').dataset.name = m.name; $('newEmail').dataset.phone = m.phone || ''; }
+};
+$('memFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const list = JSON.parse(await f.text()).filter(m => m && m.name).map(m => ({ name: String(m.name).trim(), email: String(m.email || '').trim().toLowerCase(), phone: String(m.phone || '').trim() }));
+    if (!list.length) throw new Error('no names in that file');
+    await C.commit([{ coll: 'admin', id: 'members', data: { list, count: list.length }, merge: false },
+      { coll: 'packs', id: '_members', data: { name: '_members', pack: JSON.stringify(list.map(m => ({ name: m.name, phone: m.phone }))) }, merge: false }]);
+    toast(list.length + ' members loaded.');
+  } catch (x) { toast('Could not load that file: ' + (x.code || x.message)); }
+  e.target.value = '';
+};
+const APPURL = new URL('./', location.href).href;
+function inviteText(name, email) {
+  const first = String(name || '').split(' ')[0] || 'there';
+  return 'Kia ora ' + first + ' — you’re set up on the AHGPC Club App.\n\n1. Open ' + APPURL + '\n2. Tap Install when it pops up (iPhone: Share › Add to Home Screen).\n3. Tap Sign in › Continue with Google, and choose ' + email + '.\n\nThat’s it — you’re already approved, no email to wait for.' +
+    (/@(gmail|googlemail)\.com$/.test(email) ? '' : '\n\nIf ' + email + ' isn’t a Google account, use “Email me a sign-in link” instead (check junk), or tell me a Gmail address to use.') + '\n\nTony';
+}
+function inviteButtons(a) {
+  const m = MEM.find(x => x.email === a.id) || {}, phone = (m.phone || a.phone || '').replace(/[^\d+]/g, ''), txt = inviteText(a.name || m.name, a.id);
+  const wa = phone ? 'https://wa.me/' + (phone.startsWith('0') ? '64' + phone.slice(1) : phone.replace('+', '')) + '?text=' + encodeURIComponent(txt) : 'https://wa.me/?text=' + encodeURIComponent(txt);
+  return { txt, wa, sms: 'sms:' + phone + '?body=' + encodeURIComponent(txt) };
+}
+function showInvite(a) {
+  const b = inviteButtons(a);
+  $('inviteBox').innerHTML = '<div class="note ok" style="margin-top:12px"><b>' + esc(a.name || a.id) + '</b> is approved. Send them their link — they sign in with Google using ' + esc(a.id) + ' and go straight in.' +
+    '<a class="big gold" href="' + esc(b.wa) + '" target="_blank" rel="noopener">💬 Send by WhatsApp</a><a class="big line" href="' + esc(b.sms) + '">✉ Send by text message</a>' +
+    (navigator.share ? '<button class="big line" type="button" id="invShare">📤 Share another way</button>' : '') + '<button class="big line" type="button" id="invCopy">Copy the message</button></div>';
+  if ($('invShare')) $('invShare').onclick = () => navigator.share({ text: b.txt }).catch(() => {});
+  $('invCopy').onclick = () => navigator.clipboard.writeText(b.txt).then(() => toast('Copied — paste it into a message.'), () => toast('Could not copy.'));
+  $('inviteBox').scrollIntoView({ block: 'nearest' });
+}
 function renderAdmin() {
   if (!C.isAdmin()) return;
-  renderViewAs();
+  renderViewAs(); paintMembers();
   const roles = [['monitor', 'Site Monitor'], ['committee', 'Committee'], ['admin', 'Administrator']];
   $('accRows').innerHTML = ACC.map(a => {
     const mine = a.sites || [];
@@ -189,18 +241,22 @@ function renderAdmin() {
       '<td>' + (a.role === 'monitor' ? (mine.map(id => '<span class="tag">' + esc((SITES.find(s => C.siteId(s.name) === id) || { name: id }).name) + '</span>').join('') || '<span class="muted">none</span>') +
         '<details><summary class="muted" style="cursor:pointer">Choose sites</summary><div class="sitepick">' + SITES.map(s => { const id = C.siteId(s.name); return '<label><input type="checkbox" data-site="' + esc(id) + '"' + (mine.includes(id) ? ' checked' : '') + '> ' + esc(s.label) + '</label>'; }).join('') + '</div></details>'
         : '<span class="muted">All sites</span>') + '</td>' +
-      '<td><button class="btn ghost" data-del type="button" title="Remove access">✕</button></td></tr>';
+      '<td><button class="btn ghost" data-inv type="button" title="Send their invitation">📤</button> <button class="btn ghost" data-del type="button" title="Remove access">✕</button></td></tr>';
   }).join('') || '<tr><td colspan="4" class="muted">Nobody added yet.</td></tr>';
   $('accRows').querySelectorAll('tr[data-id]').forEach(tr => {
     const id = tr.dataset.id, a = ACC.find(x => x.id === id);
     tr.querySelector('[data-role]').onchange = e => C.put('access', id, { role: e.target.value });
     tr.querySelectorAll('[data-site]').forEach(cb => cb.onchange = () => { const s = new Set(a.sites || []); cb.checked ? s.add(cb.dataset.site) : s.delete(cb.dataset.site); C.put('access', id, { sites: [...s] }); });
+    tr.querySelector('[data-inv]').onclick = () => showInvite(a);
     tr.querySelector('[data-del]').onclick = () => { if (id === C.user.email) { toast('You cannot remove yourself.'); return; } if (confirm('Remove access for ' + id + '?')) C.remove('access', id); };
   });
 }
 $('addAcc').onclick = async () => {
   const em = $('newEmail').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(em)) { toast('Enter an email address.'); return; }
-  try { await C.put('access', em, { role: $('newRole').value, sites: [], added: new Date().toISOString(), addedBy: C.user.email }); $('newEmail').value = ''; toast(em + ' added. They sign in with that address.'); }
+  const nm = $('newEmail').dataset.name || '';
+  try { const rec = { role: $('newRole').value, sites: [], added: new Date().toISOString(), addedBy: (C.realUser || C.user).email }; if (nm) rec.name = nm;
+    await C.put('access', em, rec); $('newEmail').value = ''; $('memPick').value = ''; $('memInfo').textContent = ''; delete $('newEmail').dataset.name;
+    toast(em + ' added.'); showInvite({ id: em, name: nm, phone: $('newEmail').dataset.phone || '' }); }
   catch (e) { toast('Could not add: ' + (e.code || e.message)); }
 };
 
@@ -261,9 +317,9 @@ function watchCommittee() {
   ['actions', 'updates', 'hub'].forEach(k => comW.push(C.watch(k, l => { comD[k] = l; paint(); })));
 }
 
-C.on('auth', () => { renderTop(); watchAccess(); watchCommittee(); });
-C.on('access', () => { renderTop(); watchAccess(); watchCommittee(); });
-await C.ready; renderTop(); watchAccess(); watchCommittee();
+C.on('auth', () => { renderTop(); watchAccess(); watchMembers(); watchCommittee(); });
+C.on('access', () => { renderTop(); watchAccess(); watchMembers(); watchCommittee(); });
+await C.ready; renderTop(); watchAccess(); watchMembers(); watchCommittee();
 </script>
 </body>
 </html>

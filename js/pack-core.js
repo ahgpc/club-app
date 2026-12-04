@@ -1,13 +1,40 @@
 // AHGPC Club App — helpers for showing a site pack on screen (the same words the PDF pack prints).
 export const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // pack text uses **bold** and !!red!!; phone numbers and email addresses become tappable
+export const gmaps = q => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
+// pack text uses **bold** and !!red!!; phone numbers, email addresses, GPS points and references to the forms,
+// the Site Annex sections, SMP-00 and the Tool Safety Sheets all become tappable
 export function fmt(s) {
   let h = esc(s);
   h = h.replace(/!!(.+?)!!/g, '<b class="red">$1</b>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
   h = h.replace(/([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, '<a href="mailto:$1">$1</a>');
   h = h.replace(/(^|[^\d.,-])(\(0\d\) ?\d{3} ?\d{4}|0\d{2,3}[ -]?\d{3}[ -]?\d{3,4}|\b111\b)(?![\d.])/g, (m, a, n) => a + '<a href="tel:' + n.replace(/[^\d]/g, '') + '">' + n + '</a>');
+  h = h.replace(/\bSMP-00(?:\s*§\s*(\d+))?/g, (m, n) => '<a href="#" class="ref" data-ref="smp' + (n ? ':' + n : '') + '">' + m + '</a>');
+  h = h.replace(/\bTS-0([1-5])\b/g, (m, n) => '<a href="#" class="ref" data-ref="ts' + n + '">' + m + '</a>');
+  h = h.replace(/\bSM-0([1-5])\b/g, (m, n) => '<a href="#" class="ref" data-ref="sm0' + n + '">' + m + '</a>');
+  h = h.replace(/(Site Annex\s*)?(?<!data-ref="smp:)§\s*(\d+(?:\.\d+[a-z]?)?)/g, (m, a, n) => '<a href="#" class="ref" data-ref="sa:' + n + '">' + m + '</a>');
+  h = h.replace(/(?<![\d.])(-?\d{1,2}\.\d{4,}),\s*(-?\d{1,3}\.\d{4,})(?![\d])/g, (m, a, b) => '<a href="' + gmaps(a + ',' + b) + '" target="_blank" rel="noopener" class="gps">📍 ' + m + '</a>');
   return h.replace(/\n/g, '<br>');
 }
+// an address or place name: tap to open it in Google Maps (GPS points inside it are linked by fmt)
+export function place(s) {
+  const t = String(s || '').trim(); if (!t) return '';
+  if (/-?\d{1,2}\.\d{4,},\s*-?\d{1,3}\.\d{4,}/.test(t)) return fmt(t);
+  return t.split(/\s+·\s+/).map(part => { const q = part.replace(/\s+[-–(].*$/, '').trim();
+    return '<a href="' + gmaps(q) + '" target="_blank" rel="noopener" class="gps">📍 ' + esc(part) + '</a>'; }).join('<br>');
+}
+// which part of the site pack a Site Annex section number points to
+export function annexSection(n) {
+  const m = String(n), top = m.split('.')[0];
+  if (m === '7.2a' || m === '7.2b' || m === '7.2') return 'plan';
+  if (m === '7.3') return 'emerg';
+  if (m === '7.1') return 'getting';
+  return { 1: 'site', 2: 'notify', 3: 'work', 4: 'work', 5: 'haz', 6: 'wild', 7: 'getting', 8: 'contacts', 9: 'site' }[top] || '';
+}
+// pages in the reference PDF (assets/pack_base.pdf)
+export const SMP_PAGE = { 1: 20, 2: 20, 3: 20, 4: 21, 5: 23, 6: 23, 7: 23, 8: 23, 9: 24, 10: 24, 11: 25, 12: 25, 13: 26, 14: 26, 15: 26, 16: 26, 17: 26, 18: 26, 19: 27 };
+export const refPdf = r => { const m = /^(smp|ts)(?::?(\d+))?$/.exec(r); if (!m) return '';
+  const page = m[1] === 'ts' ? 28 + +m[2] : (SMP_PAGE[m[2]] || 20); return 'assets/pack_base.pdf#page=' + page; };
 export const lines = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
 // suggested text for the card when a box was left empty (same wording as the Site plan builder)
 export function sugg(p, k) {
@@ -29,7 +56,7 @@ export function sugg(p, k) {
     '**Send someone to the meeting point to meet the ambulance.**' + (p.walkin ? ' ' + p.walkin + ' — tell the dispatcher.' : '');
   if (k === 'card_con') {
     const R = [], roles = ['Site Monitor', 'Landowner / site manager', 'Ranger check-in (before work)', 'Incident and hazard reporting', 'Club committee', 'Emergency', 'Other'];
-    (p.con || []).forEach((c, i) => { if (i === 5) { R.push(['Emergency', 'Police / Fire / Ambulance', '111']); return; } if (!(c[0] || c[1] || c[2])) return; R.push([roles[i] || 'Other', c[0], [c[1], c[2]].filter(Boolean).join(' · ')]); });
+    (p.con || []).forEach((c, i) => { if (i === 5 || /^[—-]?$/.test(String(c[0] || '').trim()) && String(c[1]).trim() === '111') { R.push(['Emergency', 'Police / Fire / Ambulance', '111']); return; } if (!(c[0] || c[1] || c[2])) return; R.push([roles[i] || 'Other', c[0], [c[1], c[2]].filter(Boolean).join(' · ')]); });
     return R;
   }
   return '';
