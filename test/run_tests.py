@@ -53,9 +53,9 @@ def may_write(coll, sid, who, old, new):   # new is None for a delete; mirrors f
     if coll == 'workdays':
         if new is None: return adm
         return (team(who) and isinstance(new.get('siteId'), str) and isinstance(new.get('date'), str) and bool(re.match(r'^\d{4}-\d{2}-\d{2}$', new['date']))
-                and bool(re.match('^' + re.escape(new['siteId'] + '__' + new['date'] + '__') + r'[a-z0-9]{1,8}$', sid))
+                and bool(re.match('^' + re.escape(new['siteId'] + '__') + r'\d{4}-\d{2}-\d{2}__[a-z0-9]{1,8}$', sid))
                 and all(txt(new, k, n) for k, n in (('sm01', 200000), ('sm02', 200000), ('sm04', 300000), ('sm05', 200000)))
-                and (old is None or (old.get('siteId') == new['siteId'] and old.get('date') == new['date'])))
+                and (old is None or old.get('siteId') == new['siteId']))
     if coll == 'actions':
         if new is None: return adm
         if old is None: return adm and valid_action(new)
@@ -337,6 +337,10 @@ with sync_playwright() as p:
     w.click('[data-choice="asplanned"] [data-v="Yes"]'); w.fill('#f_signed', 'Robbo Robinson'); w.click('#fDone'); w.wait_for_timeout(1200)
     check('SM-05 complete: the work day is Completed', DB['workdays'][WD]['status'] == 'Completed' and json.loads(DB['workdays'][WD]['sm05']).get('done') is True)
     check('Site Monitor cannot delete a work day', w.locator('#delDay').count() == 0)
+    w.click('#chDate'); w.wait_for_timeout(300)
+    check('Change date opens a date box', w.is_visible('#newDayDate'))
+    w.fill('#newDayDate', '2026-12-12'); w.click('#saveDate'); w.wait_for_timeout(1500)
+    check('Change date corrects the work day for everyone, keeping the forms', DB['workdays'][WD]['date'] == '2026-12-12' and json.loads(DB['workdays'][WD]['sm05']).get('done') is True and '12 Dec 2026' in w.inner_text('#view'), DB['workdays'][WD]['date'])
     w.click('#goPrint'); w.wait_for_timeout(500)
     pr = w.inner_text('.rodoc')
     check('completed forms can be read back in full', 'Work day record' in pr and 'Mark Cousens' in pr and 'Cut the launch' in pr and 'Brushcutter line flicked' in pr and '☑' in pr and 'PROCEED' in pr, pr[:160])
@@ -359,7 +363,7 @@ with sync_playwright() as p:
     wn = page(N, 'workday.html'); wn.wait_for_timeout(1200)
     check('not signed in: asked to sign in, no pack or forms', 'Sign in' in wn.inner_text('#view') and wn.locator('[data-site]').count() == 0)
     check('…and the database refuses work days and people to the public', wn.evaluate("fetch('/__db/workdays').then(r=>r.status)") == 403 and wn.evaluate("fetch('/__db/people').then(r=>r.status)") == 403)
-    check('database refuses a work day filed under the wrong site or date', not may_write('workdays', 'te-arai-point__2026-12-05__ab12', 'robbo@example.com', None, {'siteId': 'moirs-hill', 'date': '2026-12-05'}) and not may_write('workdays', WD, 'robbo@example.com', DB['workdays'][WD], {**DB['workdays'][WD], 'date': '2027-01-01'}) and not may_write('workdays', WD, 'robbo@example.com', DB['workdays'][WD], None))
+    check('database refuses a work day filed under the wrong site or date', not may_write('workdays', 'te-arai-point__2026-12-05__ab12', 'robbo@example.com', None, {'siteId': 'moirs-hill', 'date': '2026-12-05'}) and not may_write('workdays', WD, 'robbo@example.com', DB['workdays'][WD], {**DB['workdays'][WD], 'siteId': 'moirs-hill'}) and not may_write('workdays', WD, 'robbo@example.com', DB['workdays'][WD], None))
 
     # ---------------------------------------------------------------- 2d. administrator: view the app as someone else
     def nav(pg, url, ms=1700): pg.goto('https://app.test/' + url); pg.wait_for_timeout(ms)

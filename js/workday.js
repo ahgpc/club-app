@@ -171,7 +171,8 @@ function vDay(t, v) {
   const fb = f => { const o = formOf(d, f), n = o ? P.filled(o) : 0, st = o && o.done ? ['done', '✓ Complete'] : n ? ['part', 'Started'] : ['', 'Not started'];
     const extra = f === 'sm02' && o ? (o.reg || []).filter(r => r.on).length + ' signed on · ' + (o.reg || []).filter(r => r.on && !r.off).length + ' still on site' : defs[f].when;
     return '<button class="big line formb ' + st[0] + '" type="button" data-form="' + f + '"><span class="fc">' + defs[f].code + '</span><span class="grow">' + esc(defs[f].title) + '<br><span class="muted">' + esc(extra) + '</span></span><span class="pill sm ' + (st[0] === 'done' ? 'st-Done' : st[0] === 'part' ? 'st-Inprogress' : 'st-Open') + '">' + st[1] + '</span></button>'; };
-  v.innerHTML = backBtn(d.site || 'Back') + '<h2 class="ttl">' + esc(d.site || siteName(d.siteId)) + '</h2><div class="arow" style="margin-bottom:6px"><span class="pill ' + stCls(d.status) + '">' + esc(d.status || 'Planned') + '</span><span class="due">' + esc(nice(d.date)) + '</span></div>' +
+  v.innerHTML = backBtn(d.site || 'Back') + '<h2 class="ttl">' + esc(d.site || siteName(d.siteId)) + '</h2><div class="arow" style="margin-bottom:6px"><span class="pill ' + stCls(d.status) + '">' + esc(d.status || 'Planned') + '</span><span class="due">' + esc(nice(d.date)) + '</span><button class="nowb" type="button" id="chDate" style="min-height:40px;margin-left:auto">📅 Change date</button></div>' +
+    '<div class="card" id="dateBox" style="display:none"><label class="lbl" for="newDayDate" style="margin-top:0">Correct date of the work day</label><input type="date" id="newDayDate" value="' + esc(d.date) + '"><div class="two"><button class="big gold" type="button" id="saveDate">Save date</button><button class="big line" type="button" id="cancelDate">Cancel</button></div></div>' +
     '<h3 class="sec">Before and on the day</h3>' + fb('sm01') + fb('sm02') +
     '<h3 class="sec">If something happens</h3>' + inc.map((o, i) => '<button class="big line formb ' + (o.done ? 'done' : 'part') + '" type="button" data-inc="' + i + '"><span class="fc">SM-04</span><span class="grow">Incident report ' + (i + 1) + '<br><span class="muted">' + esc(Object.keys(o.type || {}).filter(k => o.type[k]).join(', ') || 'Type not chosen yet') + '</span></span><span class="pill sm ' + (o.done ? 'st-Done' : 'st-Inprogress') + '">' + (o.done ? '✓ Complete' : 'Started') + '</span></button>').join('') +
     '<button class="big line red" type="button" id="newInc">⚠ Report an incident or near miss (SM-04)</button>' +
@@ -185,6 +186,16 @@ function vDay(t, v) {
   v.querySelectorAll('[data-inc]').forEach(b => b.onclick = () => push({ v: 'form', id: d.id, f: 'sm04', n: +b.dataset.inc }));
   $('newInc').onclick = () => push({ v: 'form', id: d.id, f: 'sm04', n: inc.length });
   $('goPrint').onclick = () => push({ v: 'print', id: d.id });
+  $('chDate').onclick = () => { $('dateBox').style.display = 'block'; $('chDate').style.display = 'none'; $('newDayDate').focus(); };
+  $('cancelDate').onclick = () => { $('dateBox').style.display = 'none'; $('chDate').style.display = ''; };
+  $('saveDate').onclick = async () => {
+    const nd = $('newDayDate').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(nd)) { toast('Choose the date.'); return; }
+    if (nd === d.date) { $('cancelDate').onclick(); return; }
+    if (S.days.some(x => x.siteId === d.siteId && x.date === nd && x.id !== d.id)) { toast('There is already a work day at this site on that date.'); return; }
+    const was = d.date; d.date = nd;
+    try { await C.put('workdays', d.id, { date: nd }); toast('Date changed to ' + esc(nice(nd)) + '.'); render(); }
+    catch (e) { d.date = was; toast('Could not change the date: ' + esc(e.code || e.message)); }
+  };
   if ($('goPack')) $('goPack').onclick = () => push({ v: 'pack', id: d.siteId });
   const del = $('delDay'); if (del) del.onclick = async () => {
     if (!del.classList.contains('armed')) { del.classList.add('armed'); del.textContent = 'Tap again to delete this work day and its forms'; setTimeout(() => { del.classList.remove('armed'); del.textContent = 'Delete this work day'; }, 5000); return; }
