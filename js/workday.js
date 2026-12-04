@@ -9,6 +9,7 @@ import { APP } from './config.js';
 import * as Nav from './nav.js';
 import * as P from './pack-core.js';
 import { TYPES } from './sitedetail.js';
+import { picker } from './picker.js';
 const { esc, fmt } = P;
 const $ = id => document.getElementById(id);
 const parse = s => { try { return JSON.parse(s); } catch (e) { return null; } };
@@ -250,6 +251,7 @@ function field(it, o) {
   if (kind === 'checks') { const c = o[k] || {}, all = a.concat(Object.keys(c).filter(x => !a.includes(x)));
     return (label ? '<div class="lbl">' + esc(label) + '</div>' : '') + '<div class="cks" data-checks="' + k + '">' + all.map(x => '<label class="tick"><input type="checkbox" data-l="' + esc(x) + '"' + (c[x] ? ' checked' : '') + '><span>' + fmt(x) + '</span></label>').join('') +
       '<div class="withbtn addrow"><input type="text" data-addto="' + k + '" placeholder="Add another…" aria-label="Add another"><button class="nowb" type="button" data-addbtn="' + k + '">Add</button></div></div>'; }
+  if (kind === 'rows' && k === 'operators') return opsHTML(o[k] || []);
   if (kind === 'rows') { const rows = o[k] || [];
     return (label ? '<div class="lbl">' + esc(label) + '</div>' : '') + '<div data-rows="' + k + '">' + rows.map((r, i) => '<div class="rowc"><button class="rdel" type="button" data-rdel="' + i + '" aria-label="Remove">✕</button>' + a.map(c => '<label class="sl">' + esc(c[1]) + '</label><input type="text" data-c="' + c[0] + '" data-i="' + i + '" value="' + esc(r[c[0]] || '') + '">').join('') + '</div>').join('') +
       '<button class="big line small" type="button" data-radd>➕ ' + esc(it[4] || 'Add') + '</button></div>'; }
@@ -261,6 +263,21 @@ function field(it, o) {
     return '<div data-notif="' + k + '">' + rows.map((r, i) => '<div class="rowc"><label class="tick"><input type="checkbox" data-nd="' + i + '"' + (r.done ? ' checked' : '') + '><span><b>' + esc(r.who) + '</b></span></label><label class="sl">Who / how</label><input type="text" data-c="how" data-i="' + i + '" value="' + esc(r.how || '') + '"><label class="sl">Date</label><input type="date" data-c="date" data-i="' + i + '" value="' + esc(r.date || '') + '"></div>').join('') + '</div>'; }
   if (kind === 'signon') return signonHTML(o, k);
   return '';
+}
+// SM-01 powered tools: pick operators and the supervisor from the people who hold a level for that tool on SM-03
+const toolKey = t => /brush|weed/i.test(t) ? 'ts02' : /chain/i.test(t) ? 'ts03' : /hedge/i.test(t) ? 'ts04' : /pole/i.test(t) ? 'ts05' : '';
+const opsText = r => (r.opl || []).map(x => x.n + ' (' + x.l + ')').concat(String(r.opx || '').trim() ? [r.opx.trim()] : []).join(', ');
+function opsHTML(rows) {
+  return '<div class="lbl">Powered tools: who is operating</div><div class="hintl">Tap the people operating each tool. The list and levels come from the tool competency register (<a href="#" class="ref" data-ref="sm03">SM-03</a>).</div><div data-rows="operators">' + rows.map((r, i) => {
+    const key = toolKey(r.tool || ''), have = key ? S.people.filter(p => (p.lv || {})[key]).sort((a, b) => a.name.localeCompare(b.name)) : [], sel = (r.opl || []).map(x => x.n);
+    const needSup = (r.opl || []).some(x => x.l === 'L' || x.l === 'S'), sups = have.filter(p => /^[IT]$/.test(p.lv[key]) && !sel.includes(p.name));
+    return '<div class="rowc"><button class="rdel" type="button" data-rdel="' + i + '" aria-label="Remove">✕</button><label class="sl">Powered tool</label><input type="text" data-c="tool" data-i="' + i + '" value="' + esc(r.tool || '') + '">' +
+      '<label class="sl">Operators (tap to choose)</label>' + (have.length ? '<div class="chipset">' + have.map(p => '<button type="button" class="oc' + (sel.includes(p.name) ? ' on' : '') + '" data-op="' + i + '" data-n="' + esc(p.name) + '" data-l="' + esc(p.lv[key]) + '">' + esc(p.name) + '<b>' + esc(p.lv[key]) + '</b></button>').join('') + '</div>'
+        : '<div class="muted">' + (key ? 'Nobody has a level for this tool on the register yet.' : 'Type the tool name above to see who can use it.') + '</div>') +
+      '<label class="sl">Someone not on the register (name and level)</label><input type="text" data-c="opx" data-i="' + i + '" value="' + esc(r.opx || '') + '" placeholder="e.g. Tony Ross (L)">' +
+      '<label class="sl">Supervisor for L / S (must be I or T)' + (needSup && !String(r.sup || '').trim() ? ' <span class="req">needed</span>' : '') + '</label>' + (sups.length ? '<div class="chipset">' + sups.map(p => '<button type="button" class="oc' + (r.sup === p.name + ' (' + p.lv[key] + ')' ? ' on' : '') + '" data-sup="' + i + '" data-v="' + esc(p.name + ' (' + p.lv[key] + ')') + '">' + esc(p.name) + '<b>' + esc(p.lv[key]) + '</b></button>').join('') + '</div>' : '') +
+      '<input type="text" data-c="sup" data-i="' + i + '" value="' + esc(r.sup || '') + '" placeholder="Supervisor">' + '</div>'; }).join('') +
+    '<button class="big line small" type="button" data-radd>➕ Add a powered tool</button></div>';
 }
 function signonHTML(o, k) {
   const reg = o[k] || [], known = allNames().filter(n => !reg.some(r => r.name.toLowerCase() === n.toLowerCase()));
@@ -319,6 +336,10 @@ function bind(v, o, def, t, d) {
     g.querySelector('[data-addbtn]').onclick = add; g.querySelector('[data-addto]').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }; });
   v.querySelectorAll('[data-rows],[data-insp],[data-notif]').forEach(g => { const k = g.dataset.rows || g.dataset.insp || g.dataset.notif; o[k] = o[k] || [];
     g.querySelectorAll('[data-c]').forEach(e => e.oninput = () => { o[k][+e.dataset.i][e.dataset.c] = e.value; ch(); });
+    g.querySelectorAll('[data-c="opx"]').forEach(e => e.addEventListener('input', () => { const r = o[k][+e.dataset.i]; r.ops = opsText(r); }));
+    g.querySelectorAll('[data-c="tool"]').forEach(e => e.addEventListener('change', () => { if (k === 'operators') redo(); }));
+    g.querySelectorAll('[data-op]').forEach(b => b.onclick = () => { const r = o[k][+b.dataset.op]; r.opl = r.opl || []; const j = r.opl.findIndex(x => x.n === b.dataset.n); if (j >= 0) r.opl.splice(j, 1); else r.opl.push({ n: b.dataset.n, l: b.dataset.l }); r.ops = opsText(r); ch(true); redo(); });
+    g.querySelectorAll('[data-sup]').forEach(b => b.onclick = () => { const r = o[k][+b.dataset.sup]; r.sup = r.sup === b.dataset.v ? '' : b.dataset.v; ch(true); redo(); });
     g.querySelectorAll('[data-ic]').forEach(cb => cb.onchange = () => { const r = o[k][+cb.dataset.i]; r.ok = r.ok || []; r.ok[+cb.dataset.ic] = cb.checked; ch(true); });
     g.querySelectorAll('[data-nd]').forEach(cb => cb.onchange = () => { const r = o[k][+cb.dataset.nd]; r.done = cb.checked; if (cb.checked && !r.date) r.date = today(); ch(true); redo(); });
     g.querySelectorAll('[data-rdel]').forEach(b => b.onclick = () => { o[k].splice(+b.dataset.rdel, 1); ch(true); redo(); });
@@ -329,6 +350,7 @@ function bind(v, o, def, t, d) {
       if (o[k].some(r => r.name.toLowerCase() === n.toLowerCase())) { toast(esc(n) + ' is already on the list.'); return; }
       o[k].push({ name: n }); ch(true); redo();
       if (!S.people.some(p => p.name.toLowerCase() === n.toLowerCase())) { const mem = S.members.find(m => m.name.toLowerCase() === n.toLowerCase()); const np = { name: n, phone: (mem && mem.phone) || '', email: '', lv: {} }; S.people.push(np); C.put('people', C.siteId(n), np).catch(() => {}); } };
+    picker($('regName'), () => allNames().filter(n => !o[k].some(r => r.name.toLowerCase() === n.toLowerCase())).map(n => { const pp = S.people.find(p => p.name.toLowerCase() === n.toLowerCase()); return { name: n, sub: pp ? P.toolSummary(pp) : 'Club member' }; }), () => add());
     $('regAdd').onclick = add; $('regName').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
     rg.querySelectorAll('[data-on]').forEach(b => b.onclick = () => { const r = o[k][+b.dataset.on]; r.on = nowT(); r.by = (C.realUser || C.user).email; if (!r.inj) r.inj = 'N'; ch(true); redo(); toast(esc(r.name) + ' signed on at ' + r.on + '.'); });
     rg.querySelectorAll('[data-off]').forEach(b => b.onclick = () => { const r = o[k][+b.dataset.off]; r.off = nowT(); ch(true); redo(); toast(esc(r.name) + ' signed off at ' + r.off + '.'); });
@@ -408,12 +430,13 @@ function vPeople(t, v) {
   const q = (t.q || '').toLowerCase(), list = S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).filter(p => !q || p.name.toLowerCase().includes(q));
   v.innerHTML = backBtn() + '<div class="fhead"><span class="fc">SM-03</span><div><h2 class="ttl" style="margin:0">Tool competency register</h2><div class="muted">Who can use which powered tool, and at what level</div></div></div>' +
     '<div class="note lvl"><div><b>T</b> Trainer — can train and assess others</div><div><b>I</b> Independent — operates on their own</div><div><b>S</b> Supervised — I or T nearby, checking in</div><div><b>L</b> Learner — I or T alongside at all times</div><div class="muted">Blank = does not use that tool. Levels are set by the Site Monitor or a Trainer after watching the person use the tool.</div>' +
-    '<div class="card"><label class="lbl" for="ppName" style="margin-top:0">Add a person</label><input type="text" id="ppName" list="memList" placeholder="Start typing a member’s name" autocomplete="off">' + memberList() + '<input type="tel" id="ppPhone" placeholder="Phone (optional)" style="margin-top:8px"><button class="big dark" type="button" id="ppAdd">➕ Add to the register</button></div>' +
+    '<div class="card"><label class="lbl" for="ppName" style="margin-top:0">Add a person</label><input type="text" id="ppName" list="memList" placeholder="Start typing a name, e.g. Tony Ross" autocomplete="off">' + memberList() + '<input type="tel" id="ppPhone" placeholder="Phone (optional)" style="margin-top:8px"><button class="big dark" type="button" id="ppAdd">➕ Add to the register</button></div>' +
     '<input type="search" id="ppFind" placeholder="Find a person…" value="' + esc(t.q || '') + '" style="margin-top:12px">' +
     (list.map(p => '<details class="pk pp" data-pp="' + esc(p.name) + '"><summary>' + esc(p.name) + '<span class="muted" style="font-weight:normal"> · ' + esc(P.toolSummary(p)) + '</span></summary><div class="pkb">' + (p.phone ? '<p>' + fmt(p.phone) + '</p>' : '') +
       '<div class="lvgrid">' + P.TOOLCOLS.map(c => '<label class="sl">' + c[1] + ' (' + c[2] + ')<select data-lv="' + c[0] + '">' + P.LEVELS.map(l => '<option value="' + l[0] + '"' + (((p.lv || {})[c[0]] || '') === l[0] ? ' selected' : '') + '>' + l[1] + '</option>').join('') + '</select></label>').join('') + '</div>' +
       (p.lvBy ? '<p class="muted">Last set by ' + esc(p.lvBy) + (p.lvDate ? ' on ' + esc(nice(p.lvDate)) : '') + '</p>' : '') + '</div></details>').join('') || '<div class="empty">' + (q ? 'Nobody matches.' : 'Nobody on the register yet.') + '</div>');
   wireUp(v);
+  picker($('ppName'), () => S.members.filter(m => !S.people.some(p => p.name.toLowerCase() === m.name.toLowerCase())).map(m => ({ name: m.name, sub: m.phone || '' })), () => $('ppName').oninput());
   $('ppName').oninput = () => { const mem = S.members.find(m => m.name.toLowerCase() === $('ppName').value.trim().toLowerCase()); if (mem && mem.phone && !$('ppPhone').value) $('ppPhone').value = mem.phone; };
   $('ppFind').oninput = e => { t.q = e.target.value; const pos = e.target.selectionStart; render(); const f = $('ppFind'); f.focus(); f.setSelectionRange(pos, pos); };
   $('ppAdd').onclick = async () => { const n = $('ppName').value.replace(/\s+/g, ' ').trim(); if (!n) { toast('Type the person’s name.'); return; }

@@ -66,7 +66,7 @@
     <div class="card">
       <p class="muted" style="margin-top:0">Site Monitors can change their own sites. Committee can change every site. Administrators also manage this list. Everyone else can use the app without signing in (view only, or work saved on their own device).</p>
       <label class="f" for="memPick">Add from the member list — start typing a name</label>
-      <input type="text" id="memPick" list="memNames" placeholder="e.g. Jim Yates" autocomplete="off"><datalist id="memNames"></datalist>
+      <input type="text" id="memPick" list="memNames" placeholder="e.g. Tony Ross" autocomplete="off"><datalist id="memNames"></datalist>
       <div class="muted" id="memInfo" style="margin-top:4px"></div>
       <div class="row" style="align-items:flex-end">
         <div style="flex:2 1 220px"><label class="f">Email address they sign in with</label><input type="email" id="newEmail" placeholder="name@example.com"></div>
@@ -125,6 +125,7 @@ import { APP, CLUB_DOMAIN } from './js/config.js';
 import * as H from './js/hub-core.js';
 import * as Nav from './js/nav.js';
 import { VIEWS } from './js/viewas.js';
+import { picker } from './js/picker.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const toast = t => { const e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 3500); };
@@ -199,6 +200,7 @@ $('memPick').oninput = () => {
   $('memInfo').innerHTML = m ? (m.email ? 'Email: <b>' + esc(m.email) + '</b>' : '<b style="color:#B00000">No email on file — type it below.</b>') + (m.phone ? ' · Mobile: ' + esc(m.phone) : '') : '';
   if (m) { $('newEmail').value = m.email || ''; $('newEmail').dataset.name = m.name; $('newEmail').dataset.phone = m.phone || ''; }
 };
+picker($('memPick'), () => { const have = new Set(ACC.map(a => a.id)); return MEM.filter(m => !m.email || !have.has(m.email)).map(m => ({ name: m.name, sub: m.email || 'no email on file' })); }, () => $('memPick').oninput());
 $('memFile').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   try {
