@@ -6,6 +6,7 @@ rules_version = '2';
 //  sites/{siteId}    site plan markup (map features, views, title) — public, like the site guide
 //  packs/{siteId}    site pack details (contacts, ranger numbers, conditions) — team only
 //  people/{id}       club people list and tool competency (names, phones) — team only
+//  workdays/{id}     work-day forms filled in on the phone (siteId__date__xxxx) — team only
 //  system/bootstrap  the first administrator (a club cloudbase.org.nz address, once only)
 //
 // Committee hub (committee and administrators only; nothing here is public)
@@ -80,6 +81,17 @@ service cloud.firestore {
     match /people/{id} {
       allow read, create, update: if isTeam();
       allow delete: if isCommittee();
+    }
+    // one document per work day at a site: the SM-01, SM-02, SM-04 and SM-05 forms filled in on the phone
+    match /workdays/{id} {
+      allow read: if isTeam();
+      allow create, update: if isTeam() && request.resource.data.siteId is string && request.resource.data.siteId.size() <= 100
+        && request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && id.matches('^' + request.resource.data.siteId + '__' + request.resource.data.date + '__[a-z0-9]{1,8}$')
+        && txt(request.resource.data, 'sm01', 200000) && txt(request.resource.data, 'sm02', 200000)
+        && txt(request.resource.data, 'sm04', 300000) && txt(request.resource.data, 'sm05', 200000)
+        && (resource == null || (request.resource.data.siteId == resource.data.siteId && request.resource.data.date == resource.data.date));
+      allow delete: if isAdmin();
     }
 
     // ---------------------------------------------------------------- committee hub

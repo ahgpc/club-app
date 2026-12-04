@@ -1,5 +1,6 @@
 // Test stand-in for js/cloud.js (the automated tests swap it in). Talks to /__db/ on the test server, which
 // applies the same permissions as firestore.rules. Who you are comes from ?as=email in the address.
+import * as VA from '../js/viewas.js';
 const lower = s => String(s || '').trim().toLowerCase();
 export const siteId = name => lower(name).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'site';
 const listeners = { auth: [], status: [], access: [] };
@@ -19,6 +20,7 @@ const C = {
   canEditSite(id) { return C.isCommittee() || (C.role() === 'monitor' && (C.access.sites || []).includes(id)); },
   roleLabel() { return { admin: 'Administrator', committee: 'Committee', monitor: 'Site Monitor' }[C.role()] || (C.user ? 'Signed in (view only)' : 'Not signed in'); },
   initials() { return (C.access && C.access.initials) || ''; },
+  realUser: null, realAccess: null, viewAs: null, isRealAdmin() { return !!(C.realAccess && C.realAccess.role === 'admin'); }, setViewAs(v) { VA.set(v); },
   async signInGoogle() {}, async sendLink() {}, async signOut() { sessionStorage.removeItem('mock-as'); C.user = null; C.access = null; emit('auth', null); },
   watch(coll, cb) {
     let last = '', stop = false;
@@ -42,8 +44,8 @@ const C = {
   async claimAdmin() {}, async bootstrapped() { return true; },
 };
 window.__goOnline = async () => { window.__offline = false; while (outbox.length) await api('POST', '__batch', outbox.shift()); };
-C.ready = (async () => { if (email) { const r = await api('GET', 'access/' + encodeURIComponent(email)); C.access = r.ok ? await r.json() : null; } C._authKnown = true; emit('auth', C.user); return C; })();
+C.ready = (async () => { if (email) { const r = await api('GET', 'access/' + encodeURIComponent(email)); C.access = r.ok ? await r.json() : null; } VA.apply(C); C._authKnown = true; emit('auth', C.user); return C; })();
 // like the real one: notice when an administrator changes this person's access
-if (email) setInterval(async () => { try { const r = await api('GET', 'access/' + encodeURIComponent(email)); const a = r.ok ? await r.json() : null; if (JSON.stringify(a) !== JSON.stringify(C.access)) { C.access = a; emit('access', a); } } catch (e) {} }, 700);
+if (email) setInterval(async () => { try { const r = await api('GET', 'access/' + encodeURIComponent(email)); const a = r.ok ? await r.json() : null; if (JSON.stringify(a) !== JSON.stringify(C.realAccess)) { C.user = C.realUser; C.access = a; VA.apply(C); emit('access', C.access); } } catch (e) {} }, 700);
 window.AHGPC = C;
 export default C;

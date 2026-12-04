@@ -1137,6 +1137,7 @@ return maplibregl$1;
     <label><input type="checkbox" id="tog-inland" checked> Inland / XC sites</label>
     <label><input type="checkbox" id="tog-traffic"> ✈ Live Air Traffic</label>
     <div id="traffic-ts"></div>
+    <div id="sd-group" style="display:none"></div>
   </div>
 </div>
 
@@ -2793,5 +2794,6 @@ map.fitBounds([[-38.5, 173.6], [-36.0, 176.4]]);
 initMaps(map);
 </script>
 <script type="module">import { initPage } from './js/nav.js'; initPage();</script>
+<script type="module">import { start } from './js/sitedetail.js'; start(map, L);</script>
 </body>
 </html>

@@ -7,6 +7,7 @@ import { firebaseConfig } from './firebase-config.js';
 const lower = s => String(s || '').trim().toLowerCase();
 export const siteId = name => lower(name).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'site';
 const listeners = { auth: [], status: [], access: [] };
+import * as VA from './viewas.js';
 const emit = (ev, v) => (listeners[ev] || []).forEach(f => { try { f(v); } catch (e) { console.error(e); } });
 const delay = ms => new Promise(r => setTimeout(r, ms));
 const mode = firebaseConfig && firebaseConfig.apiKey ? 'firebase' : 'local';
@@ -21,6 +22,9 @@ const C = {
   canEditSite(id) { return C.isCommittee() || (C.role() === 'monitor' && (C.access.sites || []).includes(id)); },
   roleLabel() { return { admin: 'Administrator', committee: 'Committee', monitor: 'Site Monitor' }[C.role()] || (C.user ? 'Signed in (view only)' : 'Not signed in'); },
   initials() { return (C.access && C.access.initials) || ''; },
+  realUser: null, realAccess: null, viewAs: null,
+  isRealAdmin() { return !!(C.realAccess && C.realAccess.role === 'admin'); },
+  setViewAs(v) { VA.set(v); },
   _pending: 0,
   _status() { emit('status', !navigator.onLine ? (C._pending ? 'offline-pending' : 'offline') : (C._pending ? 'saving' : 'saved')); },
 };
@@ -61,7 +65,7 @@ async function firebaseBackend() {
       await U.signInWithEmailLink(auth, email, location.href);
       localStorage.removeItem('ahgpc-link-email'); history.replaceState(null, '', location.pathname); return true;
     },
-    async signOut() { await U.signOut(auth); },
+    async signOut() { try { sessionStorage.removeItem('ahgpc-viewas'); } catch (e) {} await U.signOut(auth); },
     // live list of a collection; cb gets [{id, ...data}] each time anything changes (from the device copy first, then the server)
     watch(coll, cb) {
       return F.onSnapshot(F.collection(db, coll), { includeMetadataChanges: false },
@@ -71,7 +75,7 @@ async function firebaseBackend() {
     // Firestore saves to the device copy at once and to the server when there is signal; we count it as saved locally.
     async put(coll, id, data) {
       C._pending++; C._status();
-      const p = F.setDoc(D(coll, id), { ...data, updated: new Date().toISOString(), updatedBy: C.user ? C.user.email : '' }, { merge: true });
+      const p = F.setDoc(D(coll, id), { ...data, updated: new Date().toISOString(), updatedBy: (C.realUser || C.user || {}).email || '' }, { merge: true });
       p.catch(e => { console.warn('save', e); emit('status', 'refused'); }).finally(() => { C._pending--; C._status(); });
       await Promise.race([p, delay(navigator.onLine ? 2500 : 50)]);
     },
@@ -80,7 +84,7 @@ async function firebaseBackend() {
     // Resolves 'saved' when the club's server has accepted them, 'queued' when there is no signal yet
     // (they are kept on this device and sent later). Throws if the server refuses them.
     async commit(ops) {
-      const stamp = { updated: new Date().toISOString(), updatedBy: C.user ? C.user.email : '' };
+      const stamp = { updated: new Date().toISOString(), updatedBy: (C.realUser || C.user || {}).email || '' };
       const b = F.writeBatch(db);
       ops.forEach(o => o.del ? b.delete(D(o.coll, o.id)) : b.set(D(o.coll, o.id), o.stamp === false ? o.data : { ...o.data, ...stamp }, { merge: o.merge !== false }));
       C._pending++; C._status();
@@ -93,7 +97,7 @@ async function firebaseBackend() {
       const me = C.user.email, b = F.writeBatch(db);
       b.set(D('access', me), { role: 'admin', sites: [], name: C.user.name || '', added: new Date().toISOString(), addedBy: me });
       b.set(D('system', 'bootstrap'), { by: me, at: new Date().toISOString() });
-      await b.commit(); await loadAccess();
+      await b.commit(); await loadAll(C.realUser || C.user);
     },
     async bootstrapped() { try { return (await F.getDoc(D('system', 'bootstrap'))).exists(); } catch (e) { return true; } },
   });
@@ -103,17 +107,19 @@ async function firebaseBackend() {
     try { const s = await F.getDoc(D('access', C.user.email)); C.access = s.exists() ? s.data() : null; }
     catch (e) { try { const s = await F.getDocFromCache(D('access', C.user.email)); C.access = s.exists() ? s.data() : null; } catch (x) {} }
   }
+  // an administrator may be looking at the app as someone else (js/viewas.js); the real sign-in is kept on C.realUser
+  async function loadAll(ru) { C.user = ru; await loadAccess(); VA.apply(C); }
   try { await C.completeLink(); } catch (e) { console.warn(e); }
   await new Promise(res => {
     let unMe = null;
     U.onAuthStateChanged(auth, async u => {
-      C.user = u && u.email ? { uid: u.uid, email: lower(u.email), name: u.displayName || u.email.split('@')[0], verified: !!u.emailVerified } : null;
-      await loadAccess(); C._authKnown = true; emit('auth', C.user); res();
+      const ru = u && u.email ? { uid: u.uid, email: lower(u.email), name: u.displayName || u.email.split('@')[0], verified: !!u.emailVerified } : null;
+      await loadAll(ru); C._authKnown = true; emit('auth', C.user); res();
       // an administrator may change this person's role or initials while they have the app open
       if (unMe) { unMe(); unMe = null; }
-      if (C.user) unMe = F.onSnapshot(D('access', C.user.email), s => {
+      if (ru) unMe = F.onSnapshot(D('access', ru.email), s => {
         const a = s.exists() ? s.data() : null;
-        if (JSON.stringify(a) !== JSON.stringify(C.access)) { C.access = a; emit('access', a); }
+        if (JSON.stringify(a) !== JSON.stringify(C.realAccess)) { C.user = ru; C.access = a; VA.apply(C); emit('access', C.access); }
       }, () => {});
     });
   });

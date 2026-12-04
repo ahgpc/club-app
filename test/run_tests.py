@@ -16,7 +16,7 @@ TYPES = {'.html': 'text/html', '.js': 'application/javascript', '.mjs': 'applica
          '.pdf': 'application/pdf', '.webmanifest': 'application/manifest+json'}
 
 DB = {'access': {'tony@cloudbase.org.nz': {'role': 'admin', 'sites': []}, 'robbo@example.com': {'role': 'monitor', 'sites': ['te-arai-point']},
-                 'sam@example.com': {'role': 'committee', 'sites': []}}, 'sites': {}, 'packs': {}, 'people': {},
+                 'sam@example.com': {'role': 'committee', 'sites': []}}, 'sites': {}, 'packs': {}, 'people': {}, 'workdays': {},
       'actions': {}, 'updates': {}, 'roster': {}, 'hub': {}, 'decisions': {}, 'further': {}, 'incidents': {}, 'notes': {}, 'log': {}}
 STAT = ['Open', 'In progress', 'Blocked', 'Done', 'Closed']
 COMMITTEE_COLLS = ('actions', 'updates', 'roster', 'hub', 'decisions', 'further', 'incidents', 'notes')
@@ -38,7 +38,7 @@ def ok_role(d): return d.get('role') in ('admin', 'committee', 'monitor') and is
 def may_read(coll, who):
     if coll == 'sites': return True
     if coll == 'access' or coll == 'log': return role(who) == 'admin'
-    if coll in ('packs', 'people'): return team(who)
+    if coll in ('packs', 'people', 'workdays'): return team(who)
     if coll in COMMITTEE_COLLS: return committee(who)
     return False
 def may_get(coll, sid, who):
@@ -50,6 +50,12 @@ def may_write(coll, sid, who, old, new):   # new is None for a delete; mirrors f
     if coll == 'sites': return adm if new is None else can_site(who, sid)
     if coll == 'packs': return adm if new is None else can_site(who, sid)
     if coll == 'people': return committee(who) if new is None else team(who)
+    if coll == 'workdays':
+        if new is None: return adm
+        return (team(who) and isinstance(new.get('siteId'), str) and isinstance(new.get('date'), str) and bool(re.match(r'^\d{4}-\d{2}-\d{2}$', new['date']))
+                and bool(re.match('^' + re.escape(new['siteId'] + '__' + new['date'] + '__') + r'[a-z0-9]{1,8}$', sid))
+                and all(txt(new, k, n) for k, n in (('sm01', 200000), ('sm02', 200000), ('sm04', 300000), ('sm05', 200000)))
+                and (old is None or (old.get('siteId') == new['siteId'] and old.get('date') == new['date'])))
     if coll == 'actions':
         if new is None: return adm
         if old is None: return adm and valid_action(new)
@@ -103,7 +109,7 @@ def handler(route, request, mock):
 
 RESULTS = []
 def check(name, ok, detail=''):
-    RESULTS.append((name, ok)); print(('PASS ' if ok else 'FAIL ') + name + (('  — ' + str(detail)) if detail else ''))
+    ok = bool(ok); RESULTS.append((name, ok)); print(('PASS ' if ok else 'FAIL ') + name + (('  — ' + str(detail)) if detail else ''))
 
 with sync_playwright() as p:
     b = p.chromium.launch()
@@ -128,7 +134,7 @@ with sync_playwright() as p:
     for phone in (False, True):
         c = ctx(phone); tag = 'phone' if phone else 'laptop'
         pg = page(c, '')
-        check(f'home loads ({tag})', pg.locator('.tile').count() == 5 and not pg._errs, pg._errs)
+        check(f'home loads ({tag})', pg.locator('.tile').count() == 6 and not pg._errs, pg._errs)
         pg.wait_for_timeout(900)
         check(f'install pop-up comes up on opening ({tag})', pg.is_visible('#instSheet') and ('home screen' in pg.inner_text('#instSheet') or 'Install' in pg.inner_text('#instSheet')), pg.inner_text('#instSheet')[:120] if pg.is_visible('#instSheet') else 'not shown')
         pg.screenshot(path=f'{OUT}/install-{tag}.png')
@@ -149,7 +155,7 @@ with sync_playwright() as p:
         check(f'…without the install pop-up nagging again ({tag})', not pg.is_visible('#instSheet'))
         pg.click('a.tile[href="map.html"]'); pg.wait_for_timeout(1500)
         pg.go_back(); pg.wait_for_timeout(1200)
-        check(f'phone Back on the map also returns home ({tag})', (pg.url.rstrip('/').endswith('app.test') or pg.url.endswith('index.html')) and pg.locator('.tile').count() == 5, pg.url)
+        check(f'phone Back on the map also returns home ({tag})', (pg.url.rstrip('/').endswith('app.test') or pg.url.endswith('index.html')) and pg.locator('.tile').count() == 6, pg.url)
         pd = page(c, 'map.html'); pd.wait_for_timeout(1200); pd.go_back(); pd.wait_for_timeout(1200)
         check(f'map opened directly: Back goes to the home screen, not out of the app ({tag})', pd.url.rstrip('/').endswith('app.test') or pd.url.endswith('index.html'), pd.url)
         pd.close()
@@ -232,6 +238,146 @@ with sync_playwright() as p:
     h.screenshot(path=f'{OUT}/home-admin.png', full_page=True)
     hv = page(B, '?as=robbo@example.com'); hv.wait_for_timeout(800); no_install(hv)
     check('monitor does not see access list', not hv.is_visible('#adminBox'))
+
+    # ---------------------------------------------------------------- 2b. where each plan item shows: maintenance plan only, or the flying sites map too
+    check('first aid kit, work areas and notes start as maintenance-plan only; launches and hazards show on the map', a.evaluate("!onGuide({type:'firstaid'}) && !onGuide({type:'work'}) && !onGuide({type:'note'}) && onGuide({type:'launch'}) && onGuide({type:'hazard'}) && onGuide({type:'firstaid',guide:true})"))
+    a.evaluate("state.features.push({id:778,type:'firstaid',label:'First aid kit at the stile',ll:[-36.1626,174.6501]}); render(); persist();"); a.wait_for_timeout(2500)
+    check('every item in the builder has a Map on/off switch', a.locator('#feats li [data-gd]').count() == a.evaluate("state.features.length") and a.locator('#feats li [data-gd]').count() >= 2)
+    mp = page(N, 'map.html'); mp.wait_for_timeout(2500)
+    check('flying sites map gets the published plan items (hazard yes, first aid kit no)', mp.evaluate("__siteDetail.counts.hazard") >= 1 and not mp.evaluate("__siteDetail.counts.firstaid"), mp.evaluate("JSON.stringify(__siteDetail.counts)"))
+    check('…with switches in the Map Layers panel', mp.locator('#sd-all').count() == 1 and mp.locator('[data-sd="hazard"]').count() == 1)
+    mp.evaluate("map.setView([-36.1625,174.6500], 16)"); mp.wait_for_timeout(600)
+    check('site details show when zoomed in to a site', mp.evaluate("map.hasLayer(__siteDetail.groups.hazard)"))
+    mp.evaluate("map.setZoom(9)"); mp.wait_for_timeout(600)
+    check('…and not when zoomed out over the whole region', not mp.evaluate("map.hasLayer(__siteDetail.groups.hazard)"))
+    mp.evaluate("map.setView([-36.1625,174.6500], 16)"); mp.wait_for_timeout(500)
+    mp.evaluate("document.querySelector('[data-sd=\"hazard\"]').click()"); mp.wait_for_timeout(300)
+    check('a pilot can switch one kind off', not mp.evaluate("map.hasLayer(__siteDetail.groups.hazard)"))
+    mp.reload(); mp.wait_for_timeout(2500)
+    check('…and the choice is remembered', not mp.evaluate("document.querySelector('[data-sd=\"hazard\"]').checked"))
+    mp.evaluate("document.querySelector('[data-sd=\"hazard\"]').click()")
+    a.evaluate("[...document.querySelectorAll('#feats li')].find(li=>li.querySelector('input').value==='First aid kit at the stile').querySelector('[data-gd]').click()"); a.wait_for_timeout(2500); mp.wait_for_timeout(900)
+    check('Site Monitor switches an item on: it appears on the flying sites map', mp.evaluate("__siteDetail.counts.firstaid") == 1)
+    a.evaluate("[...document.querySelectorAll('#feats li')].find(li=>li.querySelector('input').value==='First aid kit at the stile').querySelector('[data-gd]').click()"); a.wait_for_timeout(2500); mp.wait_for_timeout(900)
+    check('…and off again: it is back to the maintenance plan only', not mp.evaluate("__siteDetail.counts.firstaid") and a.evaluate("state.features.some(f=>f.label==='First aid kit at the stile')"))
+    check('no script errors on the map', not mp._errs, mp._errs[:2])
+
+    # ---------------------------------------------------------------- 2c. site pack on the phone, and the work-day forms
+    w = page(B, 'workday.html?as=robbo@example.com'); w.wait_for_timeout(1800)
+    check('work days: Site Monitor sees the sites, their own marked', w.locator('[data-site="te-arai-point"]').count() == 1 and 'your site' in w.inner_text('[data-site="te-arai-point"]'), w.inner_text('#view')[:200])
+    w.click('[data-site="te-arai-point"]'); w.wait_for_timeout(400)
+    w.click('#goPack'); w.wait_for_timeout(1200)
+    txt_pack = w.inner_text('#view')
+    check('site pack reads on the phone: quick reference card, 111 script, rules', 'quick reference card' in txt_pack.lower() and 'when calling 111' in txt_pack.lower() and 'site rules' in txt_pack.lower(), txt_pack[:200])
+    check('…phone numbers are tap-to-call', w.locator('#view a[href^="tel:"]').count() >= 2)
+    check('…with the site plan drawn', w.locator('#pkmap.leaflet-container').count() == 1 and w.locator('#pkmap .mk').count() >= 1)
+    check('…and no sideways scroll', w.evaluate('document.documentElement.scrollWidth <= innerWidth'))
+    w.screenshot(path=f'{OUT}/pack-phone.png', full_page=True)
+    w.go_back(); w.wait_for_timeout(500)
+    check('phone Back steps back one screen (pack → site)', w.locator('#newDay').count() == 1 and 'workday.html' in w.url)
+    w.click('#newDay'); w.wait_for_timeout(1200)
+    wd = [k for k in DB['workdays'] if k.startswith('te-arai-point__')]
+    check('Start a work day creates the record for the team', len(wd) == 1 and DB['workdays'][wd[0]]['status'] == 'Planned' and w.locator('[data-form]').count() == 3, wd)
+    WD = wd[0] if wd else ''
+    w.click('[data-form="sm01"]'); w.wait_for_timeout(500)
+    check('SM-01 opens already filled from the site pack', w.input_value('#f_sm') == 'Tony Seaman' and w.locator('[data-checks="tools"] input:checked').count() >= 1, w.input_value('#f_sm'))
+    check('…big touch targets', w.evaluate("Math.min(...[...document.querySelectorAll('.form input[type=text], .form .seg button, .nowb')].map(e=>e.getBoundingClientRect().height))") >= 44)
+    w.fill('#f_tasks', 'Cut the launch and drag the grass out'); w.click('[data-checks="cond"] label.tick >> nth=0'); w.click('[data-now="start"]'); w.wait_for_timeout(300)
+    w.click('#fDone'); w.wait_for_timeout(400)
+    check('cannot mark SM-01 complete without a go / no-go decision', 'PROCEED' in w.inner_text('#toast') and w.locator('#fDone').count() == 1)
+    w.click('[data-choice="decision"] [data-v="PROCEED"]'); w.fill('#f_signed', 'Robbo Robinson'); w.wait_for_timeout(1200)
+    s1 = json.loads(DB['workdays'][WD].get('sm01', '{}'))
+    check('SM-01 saves as you go', s1.get('tasks', '').startswith('Cut the launch') and s1.get('decision') == 'PROCEED' and s1.get('start'), s1)
+    w.screenshot(path=f'{OUT}/sm01-phone.png', full_page=True)
+    w.click('#fDone'); w.wait_for_timeout(1200)
+    check('SM-01 marked complete; work day is Under way', json.loads(DB['workdays'][WD]['sm01']).get('done') is True and DB['workdays'][WD]['status'] == 'Under way' and w.locator('[data-form="sm01"].done').count() == 1)
+    w.click('[data-form="sm02"]'); w.wait_for_timeout(500)
+    w.fill('#regName', 'Mark Cousens'); w.click('#regAdd'); w.wait_for_timeout(300)
+    w.fill('#regName', 'New Helper'); w.click('#regAdd'); w.wait_for_timeout(300)
+    check('sign-on register shows tool levels from SM-03', 'Brushcutter I' in w.inner_text('.regc >> nth=0'), w.inner_text('.regc >> nth=0'))
+    w.click('[data-on="0"]'); w.wait_for_timeout(300); w.click('[data-on="1"]'); w.wait_for_timeout(1200)
+    reg = json.loads(DB['workdays'][WD]['sm02'])['reg']
+    check('ticking a name signs them on with the time and who ticked', all(re.match(r'^\d\d:\d\d$', x.get('on', '')) for x in reg) and reg[0].get('by') == 'robbo@example.com', reg)
+    check('a new name joins the club people list', 'new-helper' in DB['people'])
+    w.click('#fDone'); w.wait_for_timeout(400)
+    check('cannot complete SM-02 while people are still signed on', 'sign everyone off' in w.inner_text('#toast'))
+    w.click('[data-off="0"]'); w.wait_for_timeout(300); w.click('[data-off="1"]'); w.wait_for_timeout(300); w.click('#regAll'); w.wait_for_timeout(300)
+    w.screenshot(path=f'{OUT}/sm02-phone.png', full_page=True)
+    w.click('#fDone'); w.wait_for_timeout(1200)
+    s2 = json.loads(DB['workdays'][WD]['sm02'])
+    check('SM-02 complete: everyone signed off and accounted for', s2.get('done') is True and all(x.get('off') for x in s2['reg']) and s2.get('all') is True)
+    w.click('#newInc'); w.wait_for_timeout(500)
+    w.click('[data-checks="type"] label.tick >> nth=1'); w.fill('#f_what', 'Brushcutter line flicked a stone past a walker'); w.wait_for_timeout(300)
+    check('incident report: email button goes to the landowner and committee', w.locator('#mailInc').count() == 1)
+    w.click('#fDone'); w.wait_for_timeout(1200)
+    s4 = json.loads(DB['workdays'][WD].get('sm04', '[]'))
+    check('SM-04 incident report saved with the work day', len(s4) == 1 and s4[0].get('type', {}).get('Near miss') is True and s4[0].get('done') is True and w.locator('[data-inc="0"]').count() == 1, s4)
+    w.click('[data-form="sm05"]'); w.wait_for_timeout(500)
+    check('SM-05 picks up the head count and tools from the day', w.input_value('#f_vols') == '2' and w.locator('[data-checks="tools"] input:checked').count() >= 1, w.input_value('#f_vols'))
+    w.click('[data-choice="asplanned"] [data-v="Yes"]'); w.fill('#f_signed', 'Robbo Robinson'); w.click('#fDone'); w.wait_for_timeout(1200)
+    check('SM-05 complete: the work day is Completed', DB['workdays'][WD]['status'] == 'Completed' and json.loads(DB['workdays'][WD]['sm05']).get('done') is True)
+    check('Site Monitor cannot delete a work day', w.locator('#delDay').count() == 0)
+    w.click('#goPrint'); w.wait_for_timeout(500)
+    pr = w.inner_text('.rodoc')
+    check('completed forms can be read back in full', 'Work day record' in pr and 'Mark Cousens' in pr and 'Cut the launch' in pr and 'Brushcutter line flicked' in pr and '☑' in pr and 'PROCEED' in pr, pr[:160])
+    w.screenshot(path=f'{OUT}/record-phone.png', full_page=True)
+    w.reload(); w.wait_for_timeout(1800)
+    check('reloading the page keeps your place', w.locator('.rodoc').count() == 1)
+    w.go_back(); w.wait_for_timeout(400); w.go_back(); w.wait_for_timeout(400); w.go_back(); w.wait_for_timeout(600)
+    check('Back, Back, Back returns to the site list without leaving the app', w.locator('[data-site]').count() >= 1 and 'workday.html' in w.url, w.url)
+    w.click('#goPeople'); w.wait_for_timeout(400)
+    w.evaluate("document.querySelector('details[data-pp=\"New Helper\"]').open = true"); w.select_option('details[data-pp="New Helper"] [data-lv="ts02"]', 'L'); w.wait_for_timeout(1200)
+    check('SM-03: tool level set on the phone is saved for the team', DB['people']['new-helper'].get('lv', {}).get('ts02') == 'L' and DB['people']['new-helper'].get('lvBy'))
+    check('no script errors in work days', not w._errs, w._errs[:3])
+    wa = page(A, 'workday.html?as=tony@cloudbase.org.nz'); wa.wait_for_timeout(1800)
+    wa.click('[data-site="te-arai-point"]'); wa.wait_for_timeout(400)
+    check('administrator sees the completed work day on a laptop', wa.locator('[data-day]').count() == 1 and 'Completed' in wa.inner_text('[data-day]'))
+    wa.click('[data-day]'); wa.wait_for_timeout(400)
+    check('…and only an administrator can delete it (asks twice)', wa.locator('#delDay').count() == 1)
+    wa.click('#delDay'); wa.wait_for_timeout(200)
+    check('…first tap only arms the button', WD in DB['workdays'] and 'Tap again' in wa.inner_text('#delDay'))
+    wn = page(N, 'workday.html'); wn.wait_for_timeout(1200)
+    check('not signed in: asked to sign in, no pack or forms', 'Sign in' in wn.inner_text('#view') and wn.locator('[data-site]').count() == 0)
+    check('…and the database refuses work days and people to the public', wn.evaluate("fetch('/__db/workdays').then(r=>r.status)") == 403 and wn.evaluate("fetch('/__db/people').then(r=>r.status)") == 403)
+    check('database refuses a work day filed under the wrong site or date', not may_write('workdays', 'te-arai-point__2026-12-05__ab12', 'robbo@example.com', None, {'siteId': 'moirs-hill', 'date': '2026-12-05'}) and not may_write('workdays', WD, 'robbo@example.com', DB['workdays'][WD], {**DB['workdays'][WD], 'date': '2027-01-01'}) and not may_write('workdays', WD, 'robbo@example.com', DB['workdays'][WD], None))
+
+    # ---------------------------------------------------------------- 2d. administrator: view the app as someone else
+    def nav(pg, url, ms=1700): pg.goto('https://app.test/' + url); pg.wait_for_timeout(ms)
+    h.reload(); h.wait_for_timeout(1500); no_install(h)
+    check('administrator has the “View the app as” buttons', h.locator('[data-va]').count() == 4)
+    h.select_option('#vaSite', 'te-arai-point'); h.click('[data-va="monitor"]'); h.wait_for_timeout(1800); no_install(h)
+    check('view as Site Monitor: label on screen, admin tools gone', h.is_visible('#viewAsBar') and 'Site Monitor' in h.inner_text('#viewAsBar') and 'Te Arai' in h.inner_text('#viewAsBar') and not h.is_visible('#adminBox') and 'Site Monitor' in h.inner_text('#acct'))
+    h.screenshot(path=f'{OUT}/viewas-home.png')
+    nav(h, 'committee.html')
+    check('…the committee hub is closed to them', h.is_visible('#viewAsBar') and not h.is_visible('#tabs'), h.inner_text('#view')[:120])
+    nav(h, 'maintenance.html'); pick_site(h, 'Whangaparaoa – Tiri Channel'); h.wait_for_timeout(600)
+    check('…another monitor’s site is “this device only”', 'device' in h.inner_text('.cloudchip'), h.inner_text('.cloudchip'))
+    pick_site(h, 'Te Arai Point'); h.wait_for_timeout(600)
+    check('…their own site saves for the team', 'team' in h.inner_text('.cloudchip'), h.inner_text('.cloudchip'))
+    nav(h, 'workday.html')
+    check('…work days open, with their site marked', 'your site' in h.inner_text('[data-site="te-arai-point"]'))
+    check('nobody’s access was changed by viewing as', DB['access']['tony@cloudbase.org.nz']['role'] == 'admin')
+    h.click('#viewAsBar'); h.wait_for_timeout(1800)
+    check('tapping the label goes back to Administrator', h.locator('#viewAsBar').count() == 0 and 'Administrator' in h.inner_text('#acct'))
+    nav(h, 'index.html'); no_install(h)
+    h.click('[data-va="public"]'); h.wait_for_timeout(1800); no_install(h)
+    check('view as Not signed in: Sign in button, no admin tools', h.inner_text('#acct').strip() == 'Sign in' and not h.is_visible('#adminBox') and h.is_visible('#viewAsBar'))
+    nav(h, 'workday.html')
+    check('…site packs ask them to sign in', 'Sign in' in h.inner_text('#view') and h.locator('[data-site]').count() == 0)
+    h.click('#viewAsBar'); h.wait_for_timeout(1500)
+    nav(h, 'index.html'); no_install(h)
+    h.click('[data-va="committee"]'); h.wait_for_timeout(1800); no_install(h)
+    check('view as Committee: no access list on the home screen', not h.is_visible('#adminBox') and 'Committee' in h.inner_text('#acct'))
+    nav(h, 'committee.html')
+    check('…the hub opens, with no Admin tab', h.is_visible('#tabs') and 'Admin' not in h.inner_text('#tabs'), h.inner_text('#tabs') if h.is_visible('#tabs') else h.inner_text('#view')[:100])
+    h.click('#viewAsBar'); h.wait_for_timeout(1500)
+    nav(h, 'index.html'); no_install(h)
+    check('back as Administrator on the home screen', h.is_visible('#adminBox') and h.locator('#viewAsBar').count() == 0)
+    hv2 = page(B, '?as=robbo@example.com'); hv2.wait_for_timeout(900); no_install(hv2)
+    hv2.evaluate("sessionStorage.setItem('ahgpc-viewas', JSON.stringify({role:'committee'}))"); hv2.reload(); hv2.wait_for_timeout(1200)
+    check('someone who is not an administrator cannot use View as', hv2.locator('#viewAsBar').count() == 0 and 'Site Monitor' in hv2.inner_text('#acct'))
+    errs2 = wa._errs + wn._errs + hv2._errs
+    check('no script errors while viewing as others', not errs2, errs2[:3])
     errs = a._errs + r._errs + n._errs + h._errs
     check('no script errors', not errs, errs[:3])
 
@@ -373,7 +519,7 @@ with sync_playwright() as p:
     check('committee tile goes straight to My actions', 'committee.html' in hp.url and hp.is_visible('.progress'))
     check('committee hub has a big Back button', hp.is_visible('header [data-back]') and hp.evaluate("document.querySelector('header [data-back]').getBoundingClientRect().height") >= 44)
     hp.click('header [data-back]'); hp.wait_for_timeout(1200)
-    check('…which returns to the home screen', hp.locator('.tile').count() == 5, hp.url)
+    check('…which returns to the home screen', hp.locator('.tile').count() == 6, hp.url)
 
     # ---- people who are not on the committee
     M = ctx(phone=True, mock=True)

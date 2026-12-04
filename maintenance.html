@@ -49,6 +49,10 @@
   #feats li input { flex:1; padding:4px 6px; font-size:12px; }
   #feats li .xy { font-size:10px; color:var(--grey); white-space:nowrap; }
   #feats li button { border:none; background:none; color:#B00000; cursor:pointer; font-size:15px; }
+  #feats li { flex-wrap:wrap; }
+  #feats li button.gd { flex:none; border:1.5px solid #b9b2a2; background:#f3f1ec; color:#6b6355; border-radius:14px; padding:4px 8px; font-size:11px; font-weight:bold; white-space:nowrap; }
+  #feats li button.gd.on { background:#E3F4E8; border-color:#2E9E4F; color:#1f6e37; }
+  body.compact #feats li button.gd { font-size:13px; padding:8px 10px; }
   .hint { font-size:11px; color:var(--grey); margin:4px 0; line-height:1.4; }
   #map { flex:1; }
   .pt { display:flex; align-items:center; justify-content:center; border-radius:50%; border:2px solid #fff; box-shadow:0 0 0 1.5px #111, 0 2px 5px rgba(0,0,0,.5); font-weight:bold; font-size:10px; font-family:Arial; }
@@ -185,6 +189,7 @@
         <input type="text" id="glabel" placeholder="Label, e.g. North Shore Hospital ED" style="margin-top:5px">
         <div class="row" style="margin-top:5px"><input type="text" id="gll" placeholder="-36.7807, 174.7566"><button class="btn" id="gadd" style="flex:0 0 58px">Add</button></div>
       </div>
+      <div class="hint" id="gdhint" style="margin-top:8px"><b>🗺 Map: on / off</b> sets where each item shows. Everything is on the maintenance plan. Items switched <b>on</b> also show on the club’s flying sites map for every pilot. Things that are only there on a work day — first aid kit, fire extinguisher, maintenance areas — start <b>off</b>. Tap to change.</div>
       <ul id="feats"></ul>
 
       </section>
@@ -585,6 +590,10 @@ var TYPES = {
   nogo:    {label:'No-go / protected area', color:'#D62828', kind:'area', sym:'—', text:'#fff'}
 };
 var ORDER = ['launch','landing','parking','access','work','meet','medical','firstaid','aed','gate','hazard','nogo','note'];
+// Where each item shows. Everything is on the maintenance plan. An item is also on the public flying sites map when its
+// "map" switch is on. Things that are only there on a work day (first aid kit, extinguisher, work areas, notes) start off.
+var GUIDE_OFF = {firstaid:1, work:1, note:1};
+function onGuide(f){ return f.guide===undefined ? !GUIDE_OFF[f.type] : !!f.guide; }
 
 function $(id){ return document.getElementById(id); }
 function toast(t){ var e=$('toast'); e.textContent=t; e.style.display='block'; clearTimeout(e._t); e._t=setTimeout(function(){e.style.display='none';},3200); }
@@ -979,10 +988,12 @@ function render(){
            : t.kind==='point' ? '<span class="sw" style="background:'+t.color+';color:'+t.text+'">'+t.sym+'</span>'
            : '<span class="sw '+(t.kind==='line'?'line':'area')+'" style="background:'+(t.kind==='line'?t.color:t.color+'33')+';border-color:'+t.color+';width:18px;height:'+(t.kind==='line'?5:14)+'px"></span>';
     var xy = t.kind==='point' ? '<span class="xy">'+(+f.ll[0]).toFixed(5)+', '+(+f.ll[1]).toFixed(5)+'</span>' : '<span class="xy">'+f.pts.length+' pts</span>';
-    li.innerHTML = sw+'<input type="text" value="'+esc(f.label)+'">'+xy+'<button title="Delete">✕</button>';
+    var og=onGuide(f);
+    li.innerHTML = sw+'<input type="text" value="'+esc(f.label)+'">'+xy+'<button class="gd'+(og?' on':'')+'" data-gd title="'+(og?'Shown on the flying sites map too — tap to keep it on the maintenance plan only':'Maintenance plan only — tap to show it on the flying sites map too')+'">'+(og?'🗺 Map: on':'🗺 Map: off')+'</button><button data-del title="Delete">✕</button>';
+    li.querySelector('[data-gd]').onclick=function(){ f.guide=!onGuide(f); render(); persist(); toast(f.guide ? f.label+': now also on the flying sites map.' : f.label+': maintenance plan only.'); };
     li.querySelector('input').oninput=function(){ f.label=this.value; persist(); };
     li.querySelector('input').onchange=function(){ render(); };
-    li.querySelector('button').onclick=function(){ state.features=state.features.filter(function(x){return x!==f;}); render(); persist(); };
+    li.querySelector('[data-del]').onclick=function(){ state.features=state.features.filter(function(x){return x!==f;}); render(); persist(); };
     ul.appendChild(li);
   });
 }

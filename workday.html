@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Site packs & work days · AHGPC</title>
+<meta name="theme-color" content="#0D1117">
+<meta name="description" content="AHGPC site packs and work-day forms, on your phone.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="lib/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="hub wd">
+<header class="top">
+  <a class="backbtn" href="index.html" data-back>‹ Back</a>
+  <div class="grow"><div class="club">AHGPC Site maintenance</div><h1>Site packs &amp; work days</h1></div>
+  <button class="chip" id="acct" type="button">Sign in</button>
+</header>
+<main id="view"><div class="loading">Loading…</div></main>
+<footer class="hubfoot"><span id="ver"></span> · <a href="index.html">Club app home</a></footer>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="lib/leaflet/leaflet.js"></script>
+<script type="module" src="js/workday.js"></script>
+<script type="module" src="js/update.js"></script>
+</body>
+</html>
