@@ -16,7 +16,7 @@ TYPES = {'.html': 'text/html', '.js': 'application/javascript', '.mjs': 'applica
          '.pdf': 'application/pdf', '.webmanifest': 'application/manifest+json'}
 
 DB = {'access': {'tony@cloudbase.org.nz': {'role': 'admin', 'sites': []}, 'robbo@example.com': {'role': 'monitor', 'sites': ['te-arai-point']},
-                 'sam@example.com': {'role': 'committee', 'sites': []}}, 'sites': {}, 'packs': {}, 'people': {}, 'workdays': {}, 'admin': {},
+                 'sam@example.com': {'role': 'committee', 'sites': []}}, 'sites': {}, 'packs': {}, 'people': {}, 'workdays': {}, 'admin': {}, 'invites': {},
       'actions': {}, 'updates': {}, 'roster': {}, 'hub': {}, 'decisions': {}, 'further': {}, 'incidents': {}, 'notes': {}, 'log': {}}
 STAT = ['Open', 'In progress', 'Blocked', 'Done', 'Closed']
 COMMITTEE_COLLS = ('actions', 'updates', 'roster', 'hub', 'decisions', 'further', 'incidents', 'notes')
@@ -42,10 +42,18 @@ def may_read(coll, who):
     if coll in COMMITTEE_COLLS: return committee(who)
     return False
 def may_get(coll, sid, who):
+    if coll == 'invites': return bool(who)
     if coll == 'access': return sid == who or role(who) == 'admin'
     return may_read(coll, who)
 def may_write(coll, sid, who, old, new):   # new is None for a delete; mirrors firestore.rules
     adm = role(who) == 'admin'
+    if coll == 'invites':
+        if new is None: return adm
+        if old is None: return adm and new.get('role') in ('monitor', 'committee') and new.get('usedBy') == '' and isinstance(new.get('sites'), list) and isinstance(new.get('expiresMs'), (int, float))
+        return bool(who) and old.get('usedBy') == '' and old.get('expiresMs', 0) > __import__('time').time() * 1000 and affected(old, new) <= {'usedBy', 'usedAt'} and new.get('usedBy') == who
+    if coll == 'access' and new is not None and old is None and not adm:
+        inv = DB['invites'].get(new.get('invite')) if isinstance(new.get('invite'), str) else None
+        return bool(who and sid == who and inv and inv.get('usedBy') == '' and inv.get('expiresMs', 0) > __import__('time').time() * 1000 and new.get('role') == inv.get('role') and new.get('role') in ('monitor', 'committee') and new.get('sites') == inv.get('sites') and ok_role(new))
     if coll == 'access': return (adm and sid != who) if new is None else (adm and ok_role(new))
     if coll == 'admin': return adm
     if coll == 'sites': return adm if new is None else can_site(who, sid)
@@ -218,7 +226,9 @@ with sync_playwright() as p:
     pick_site(r, 'Whangaparaoa – Tiri Channel')
     r.evaluate("state.features.push({id:888,type:'note',label:'Not my site',ll:[-36.61,174.83]}); render(); persist();"); r.wait_for_timeout(2500)
     check('monitor cannot change another site', 'whangaparaoa-tiri-channel' not in DB['sites'] or 'Not my site' not in DB['sites']['whangaparaoa-tiri-channel'].get('markup', ''))
-    check('…and is told it stays on the device', 'device' in r.inner_text('#mtop .cloudchip'), r.inner_text('#mtop .cloudchip'))
+    check('…it is View only for them, with the tools locked', 'View only' in r.inner_text('#mtop .cloudchip') and r.evaluate("document.body.classList.contains('readonly') && getComputedStyle(document.getElementById('tools')).pointerEvents === 'none'"), r.inner_text('#mtop .cloudchip'))
+    check('…and nothing they try is kept, even on their own phone', r.evaluate("(()=>{ const k='ahgpc-siteplan:Whangaparaoa – Tiri Channel'; return !(localStorage.getItem(k)||'').includes('Not my site'); })()"))
+    check('not signed in: the builder is view only too', n.evaluate("document.body.classList.contains('readonly')") and a.evaluate("!document.body.classList.contains('readonly')"))
     a.evaluate("addPeople([{name:'Mark Cousens',phone:'021641641'}]); personByName('Mark Cousens').lv.ts02='I'; savePeople();"); a.wait_for_timeout(2500)
     check('people list reaches the cloud', 'mark-cousens' in DB['people'] and DB['people']['mark-cousens'].get('lv', {}).get('ts02') == 'I')
     r.wait_for_timeout(1500)
@@ -243,7 +253,17 @@ with sync_playwright() as p:
     check('picking a member fills in their email', h.input_value('#newEmail') == 'kiri@example.com' and 'kiri@example.com' in h.inner_text('#memInfo'))
     h.select_option('#newRole', 'monitor'); h.click('#addAcc'); h.wait_for_timeout(1500)
     check('…Add approves them straight away', DB['access'].get('kiri@example.com', {}).get('role') == 'monitor' and DB['access']['kiri@example.com'].get('name') == 'Kiri Pilot')
-    check('…and offers to send their link by WhatsApp with the message ready', 'wa.me/6421' in h.get_attribute('#inviteBox a.gold', 'href') and 'kiri%40example.com' in h.get_attribute('#inviteBox a.gold', 'href'), h.get_attribute('#inviteBox a.gold', 'href'))
+    href = h.get_attribute('#inviteBox a.gold', 'href'); tok = (re.search(r'invite%3D([a-z0-9]+)', href) or [None, ''])[1]
+    check('…and offers to send their own one-use link by WhatsApp, message ready', 'wa.me/6421' in href and tok in DB['invites'] and DB['invites'][tok]['role'] == 'monitor', href[:120])
+    I1 = ctx(phone=True, mock=True); iv = page(I1, '?invite=' + tok); iv.wait_for_timeout(1200)
+    if iv.is_visible('#instSheet'): iv.click('#instLater')
+    check('invitation link, not signed in yet: asked to sign in', 'invited' in iv.inner_text('#modeNote') and 'invite' not in iv.url)
+    iv.goto('https://app.test/?as=kiri.gmail@example.com'); iv.wait_for_timeout(2200)
+    check('…signing in with any account approves them automatically', DB['access'].get('kiri.gmail@example.com', {}).get('role') == 'monitor' and DB['invites'][tok]['usedBy'] == 'kiri.gmail@example.com' and 'Site Monitor' in iv.inner_text('#acct'), DB['access'].get('kiri.gmail@example.com'))
+    I2 = ctx(phone=True, mock=True); iv2 = page(I2, '?invite=' + tok + '&as=sneaky@example.com'); iv2.wait_for_timeout(2200)
+    check('the link works once only', 'sneaky@example.com' not in DB['access'] and 'already been used' in iv2.inner_text('#modeNote'))
+    check('an invitation can never make an administrator, or a role it was not made for', not may_write('invites', 'x1', 'tony@cloudbase.org.nz', None, {'role': 'admin', 'usedBy': '', 'sites': [], 'expiresMs': 9e15}) and not may_write('access', 'sneaky@example.com', 'sneaky@example.com', None, {'role': 'committee', 'sites': [], 'invite': tok}) and not may_write('access', 'sneaky@example.com', 'sneaky@example.com', None, {'role': 'monitor', 'sites': []}))
+    I1.close(); I2.close()
     check('every person in the list has a send-invitation button', h.locator('#accRows [data-inv]').count() == h.locator('#accRows tr[data-id]').count())
     h.screenshot(path=f'{OUT}/home-admin.png', full_page=True)
     hv = page(B, '?as=robbo@example.com'); hv.wait_for_timeout(800); no_install(hv)
@@ -270,7 +290,9 @@ with sync_playwright() as p:
     check('Site Monitor switches an item on: it appears on the flying sites map', mp.evaluate("__siteDetail.counts.firstaid") == 1)
     a.evaluate("[...document.querySelectorAll('#feats li')].find(li=>li.querySelector('input').value==='First aid kit at the stile').querySelector('[data-gd]').click()"); a.wait_for_timeout(2500); mp.wait_for_timeout(900)
     check('…and off again: it is back to the maintenance plan only', not mp.evaluate("__siteDetail.counts.firstaid") and a.evaluate("state.features.some(f=>f.label==='First aid kit at the stile')"))
-    check('take-offs use the gold L of the Site plan builder', mp.locator('.tko').count() >= 20)
+    check('take-offs are gold TO pins', mp.locator('.tko').count() >= 20 and mp.inner_text('.tko >> nth=0') == 'TO')
+    check('soaring zones are off until switched on', not mp.evaluate("map.hasLayer(layerZones)") and mp.evaluate("(()=>{document.getElementById('tog-zones').click(); return map.hasLayer(layerZones);})()"))
+    check('Locate me sits above the zoom buttons, clear of the map credits', mp.evaluate("(()=>{const b=document.querySelector('.locate-control button').getBoundingClientRect(), a=document.querySelector('.leaflet-control-attribution').getBoundingClientRect(); return b.height>=40 && (b.bottom<=a.top || b.left>=a.right || b.right<=a.left);})()"))
     check('…the public get no Move button', (mp.evaluate("(()=>{const it=allSiteMarkers.find(x=>x.site.name==='Te Arai Point'); it.marker.openPopup(); return !!document.querySelector('.mvBtn');})()") is False))
     mm = page(B, 'map.html?as=robbo@example.com'); mm.wait_for_timeout(2500)
     mm.evaluate("allSiteMarkers.find(x=>x.site.name==='Te Arai Point').marker.openPopup()"); mm.wait_for_timeout(300)
@@ -388,6 +410,7 @@ with sync_playwright() as p:
     check('…first tap only arms the button', WD in DB['workdays'] and 'Tap again' in wa.inner_text('#delDay'))
     wn = page(N, 'workday.html'); wn.wait_for_timeout(1200)
     check('not signed in: asked to sign in, no pack or forms', 'Sign in' in wn.inner_text('#view') and wn.locator('[data-site]').count() == 0)
+    check('…but everyone can open the safety plans', wn.locator('a[href="assets/SMP-00.pdf"]').count() == 1 and wn.locator('a[href^="assets/TS-0"]').count() == 5 and os.path.getsize(os.path.join(ROOT, 'assets', 'SMP-00.pdf')) > 20000)
     check('…and the database refuses work days and people to the public', wn.evaluate("fetch('/__db/workdays').then(r=>r.status)") == 403 and wn.evaluate("fetch('/__db/people').then(r=>r.status)") == 403)
     check('database refuses a work day filed under the wrong site or date', not may_write('workdays', 'te-arai-point__2026-12-05__ab12', 'robbo@example.com', None, {'siteId': 'moirs-hill', 'date': '2026-12-05'}) and not may_write('workdays', WD, 'robbo@example.com', DB['workdays'][WD], {**DB['workdays'][WD], 'siteId': 'moirs-hill'}) and not may_write('workdays', WD, 'robbo@example.com', DB['workdays'][WD], None))
 
@@ -401,7 +424,7 @@ with sync_playwright() as p:
     nav(h, 'committee.html')
     check('…the committee hub is closed to them', h.is_visible('#viewAsBar') and not h.is_visible('#tabs'), h.inner_text('#view')[:120])
     nav(h, 'maintenance.html'); pick_site(h, 'Whangaparaoa – Tiri Channel'); h.wait_for_timeout(600)
-    check('…another monitor’s site is “this device only”', 'device' in h.inner_text('.cloudchip'), h.inner_text('.cloudchip'))
+    check('…another monitor’s site is view only', 'View only' in h.inner_text('.cloudchip'), h.inner_text('.cloudchip'))
     pick_site(h, 'Te Arai Point'); h.wait_for_timeout(600)
     check('…their own site saves for the team', 'team' in h.inner_text('.cloudchip'), h.inner_text('.cloudchip'))
     nav(h, 'workday.html')

@@ -41,6 +41,14 @@ const C = {
     if (!r.ok) { const e = new Error('permission-denied'); e.code = 'permission-denied'; throw e; }
     return 'saved';
   },
+  async getInvite(t) { const r = await api('GET', 'invites/' + encodeURIComponent(t)); return r.ok ? await r.json() : null; },
+  async acceptInvite(t) {
+    const inv = await C.getInvite(t); if (!inv) throw new Error('not-found'); const now = new Date().toISOString();
+    const r = await api('POST', '__batch', [{ coll: 'access', id: email, del: false, merge: false, data: { role: inv.role, sites: inv.sites || [], name: C.user.name, invite: t, added: now, addedBy: inv.createdBy || '' } },
+      { coll: 'invites', id: t, del: false, merge: true, data: { usedBy: email, usedAt: now } }]);
+    if (!r.ok) { const e = new Error('permission-denied'); e.code = 'permission-denied'; throw e; }
+    const a = await api('GET', 'access/' + encodeURIComponent(email)); C.access = a.ok ? await a.json() : null; VA.apply(C); emit('access', C.access);
+  },
   async claimAdmin() {}, async bootstrapped() { return true; },
 };
 window.__goOnline = async () => { window.__offline = false; while (outbox.length) await api('POST', '__batch', outbox.shift()); };

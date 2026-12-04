@@ -33,8 +33,11 @@ export function annexSection(n) {
 }
 // pages in the reference PDF (assets/pack_base.pdf)
 export const SMP_PAGE = { 1: 20, 2: 20, 3: 20, 4: 21, 5: 23, 6: 23, 7: 23, 8: 23, 9: 24, 10: 24, 11: 25, 12: 25, 13: 26, 14: 26, 15: 26, 16: 26, 17: 26, 18: 26, 19: 27 };
+export const SAFETY = [['assets/SMP-00.pdf', 'SMP-00', 'Site Maintenance Safety Management Plan', 'The club-wide safety plan for every work day'],
+  ['assets/TS-01.pdf', 'TS-01', 'Tool Safety Sheet — Hand tools', ''], ['assets/TS-02.pdf', 'TS-02', 'Tool Safety Sheet — Brushcutter / weedeater', ''],
+  ['assets/TS-03.pdf', 'TS-03', 'Tool Safety Sheet — Chainsaw', ''], ['assets/TS-04.pdf', 'TS-04', 'Tool Safety Sheet — Hedge trimmer', ''], ['assets/TS-05.pdf', 'TS-05', 'Tool Safety Sheet — Pole saw / pole pruner', '']];
 export const refPdf = r => { const m = /^(smp|ts)(?::?(\d+))?$/.exec(r); if (!m) return '';
-  const page = m[1] === 'ts' ? 28 + +m[2] : (SMP_PAGE[m[2]] || 20); return 'assets/pack_base.pdf#page=' + page; };
+  return m[1] === 'ts' ? 'assets/TS-0' + m[2] + '.pdf' : 'assets/SMP-00.pdf' + (SMP_PAGE[m[2]] ? '#page=' + (SMP_PAGE[m[2]] - 19) : ''); };
 export const lines = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
 // suggested text for the card when a box was left empty (same wording as the Site plan builder)
 export function sugg(p, k) {

@@ -14,11 +14,18 @@ const parse = s => { try { return JSON.parse(s); } catch (e) { return null; } };
 const nameOf = {}; (W.SITES || []).forEach(s => { nameOf[C.siteId(s.name)] = s.name; });
 
 // ---------------------------------------------------------------- status chip in the builder header and phone bar
+// Only this site's Site Monitor, the committee and administrators can change a site. Everyone else sees it view only.
+function readOnly() {
+  const site = W.state && W.state.site; if (C.mode === 'local') return false;
+  return !site || (site.custom ? !C.isTeam() : !C.canEditSite(C.siteId(site.name)));
+}
 function chipHTML() {
   const site = W.state && W.state.site, id = site ? C.siteId(site.name) : '';
+  const ro = readOnly(); W.READONLY = ro; document.body.classList.toggle('readonly', ro);
+  const rb = $('robanner'); if (rb) rb.innerHTML = !ro ? '' : '👁 <b>View only.</b> ' + (!C.user ? 'Sign in on the home screen if you are this site’s Site Monitor or on the committee.' : C.role() === 'monitor' ? 'This is not one of your sites. You can look at everything; only its Site Monitor or the committee can change it.' : 'Only this site’s Site Monitor or the committee can change it.');
   if (C.mode === 'local') return '<span class="cc dev">Saved on this device</span>';
   if (!C.user) return '<a class="cc view" href="index.html">View only · Sign in</a>';
-  if (site && !site.custom && !C.canEditSite(id)) return '<span class="cc dev" title="Ask a club administrator to add you as this site’s monitor">Changes stay on this device</span>';
+  if (ro) return '<span class="cc dev" title="Only this site’s Site Monitor or the committee can change it">👁 View only</span>';
   const t = { saved: '☁ Saved for the team', saving: '☁ Saving…', offline: '☁ Offline — saved here', 'offline-pending': '☁ Offline — will sync', refused: '⚠ Not saved to the team' }[status] || '☁ Saved for the team';
   return '<span class="cc ' + (status === 'refused' ? 'bad' : 'ok') + '">' + t + '</span>';
 }

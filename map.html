@@ -1081,6 +1081,8 @@ return maplibregl$1;
   .base-row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid rgba(245,166,35,0.18); }
   .base-row select { background:#0D1117; color:#fff; border:1px solid #F5A623; border-radius:4px; font-size:12px; padding:2px 4px; }
   #traffic-ts { font-size: 9px; color: #666; margin: -3px 0 3px 19px; display: none; }
+  .mepin { width:18px; height:18px; border-radius:50%; background:#1A73E8; border:3px solid #fff; box-shadow:0 0 0 2px #1A73E8, 0 2px 6px rgba(0,0,0,.6); }
+  .leaflet-control.locate-control button { min-height:44px; font-size:14px !important; }
   /* Locate Me button */
   .leaflet-control.locate-control button {
     background: rgba(13,17,23,0.93); border: 1.5px solid #F5A623;
@@ -1133,6 +1135,7 @@ return maplibregl$1;
     <label><input type="checkbox" id="tog-skyways" checked> Flight heatmap</label>
     <label><input type="checkbox" id="tog-thermals" checked> Thermal hotspots</label>
     <label><input type="checkbox" id="tog-airspace" checked> NZ Airspace</label>
+    <label><input type="checkbox" id="tog-zones"> Soaring zones (shaded areas)</label>
     <label><input type="checkbox" id="tog-coastal" checked> Coastal soaring sites</label>
     <label><input type="checkbox" id="tog-inland" checked> Inland / XC sites</label>
     <label><input type="checkbox" id="tog-traffic"> ✈ Live Air Traffic</label>
@@ -1656,14 +1659,14 @@ function makeMarker(color, border, size, glow) {
 // take-off markers: the same gold "L" as the Site plan builder, with a coastal (blue) or inland (green) ring
 function launchIcon(ring) {
   return L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -16],
-    html: '<div class="tko" style="width:28px;height:28px;border-radius:50%;background:#F5A623;color:#0D1117;display:flex;align-items:center;justify-content:center;font:bold 13px Arial,sans-serif;border:2px solid #fff;box-shadow:0 0 0 3px ' + ring + ',0 2px 6px rgba(0,0,0,.7)">L</div>' });
+    html: '<div class="tko" style="width:28px;height:28px;border-radius:50%;background:#F5A623;color:#0D1117;display:flex;align-items:center;justify-content:center;font:bold 11px Arial,sans-serif;border:2px solid #fff;box-shadow:0 0 0 3px ' + ring + ',0 2px 6px rgba(0,0,0,.7)">TO</div>' });
 }
 var coastalIcon  = launchIcon('#00B4D8');
 var inlandIcon   = launchIcon('#2E9E4F');
 
 var layerCoastal   = L.layerGroup().addTo(map);
 var layerInland    = L.layerGroup().addTo(map);
-var layerZones     = L.layerGroup().addTo(map);
+var layerZones     = L.layerGroup();   // soaring zones: off until switched on in Map Layers
 
 // ── Popup builder ─────────────────────────────────────────────────
 var CB = 'https://www.cloudbase.org.nz/site-guide/';
@@ -2492,6 +2495,9 @@ document.getElementById('tog-thermals').addEventListener('change', function(e) {
 document.getElementById('tog-airspace').addEventListener('change', function(e) {
   e.target.checked ? layerAirspace.addTo(map) : map.removeLayer(layerAirspace);
 });
+document.getElementById('tog-zones').addEventListener('change', function(e) {
+  e.target.checked ? layerZones.addTo(map) : map.removeLayer(layerZones);
+});
 document.getElementById('tog-coastal').addEventListener('change', function(e) {
   e.target.checked ? layerCoastal.addTo(map) : map.removeLayer(layerCoastal);
 });
@@ -2501,7 +2507,7 @@ document.getElementById('tog-inland').addEventListener('change', function(e) {
 
 // ── Locate Me control ────────────────────────────────────────────
 var LocateControl = L.Control.extend({
-  options: { position: 'bottomleft' },
+  options: { position: 'bottomright' },
   onAdd: function(m) {
     var div = L.DomUtil.create('div', 'leaflet-control locate-control');
     var btn = L.DomUtil.create('button', '', div);
@@ -2518,16 +2524,15 @@ var LocateControl = L.Control.extend({
           userGPSLatLng = [lat, lng]; // store for traffic proximity colouring
           if (locMarker) { m.removeLayer(locMarker); m.removeLayer(locCircle); }
           locCircle = L.circle([lat, lng], {
-            radius: acc, color: '#F5A623', weight: 1.5, opacity: 0.6,
-            fillColor: '#F5A623', fillOpacity: 0.08
+            radius: acc, color: '#1A73E8', weight: 1.5, opacity: 0.6,
+            fillColor: '#1A73E8', fillOpacity: 0.1
           }).addTo(m);
           locMarker = L.marker([lat, lng], {
-            icon: makePGIcon('#F5A623', 52),
+            icon: L.divIcon({ className: '', iconSize: [22, 22], iconAnchor: [11, 11], popupAnchor: [0, -12], html: '<div class="mepin"></div>' }),
             zIndexOffset: 1500
           }).addTo(m)
-            .bindPopup('<b>🪂 You are here</b><br>Accuracy: ±' + Math.round(acc) + ' m')
-            .openPopup();
-          m.setView([lat, lng], Math.max(m.getZoom(), 12));
+            .bindPopup('<b>You are here</b><br>Accuracy: ±' + Math.round(acc) + ' m');
+          m.setView([lat, lng], Math.max(m.getZoom(), 15));
           btn.innerHTML = '📍 Locate Me'; btn.disabled = false;
         },
         function(err) {

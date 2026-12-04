@@ -211,19 +211,26 @@ $('memFile').onchange = async e => {
   e.target.value = '';
 };
 const APPURL = new URL('./', location.href).href;
-function inviteText(name, email) {
+function inviteText(name, link, token) {
   const first = String(name || '').split(' ')[0] || 'there';
-  return 'Kia ora ' + first + ' — you’re set up on the AHGPC Club App.\n\n1. Open ' + APPURL + '\n2. Tap Install when it pops up (iPhone: Share › Add to Home Screen).\n3. Tap Sign in › Continue with Google, and choose ' + email + '.\n\nThat’s it — you’re already approved, no email to wait for.' +
-    (/@(gmail|googlemail)\.com$/.test(email) ? '' : '\n\nIf ' + email + ' isn’t a Google account, use “Email me a sign-in link” instead (check junk), or tell me a Gmail address to use.') + '\n\nTony';
+  return 'Kia ora ' + first + ' — here’s your link to the AHGPC Club App:\n' + link + '\n\n1. Open the link on your phone.\n2. Tap Sign in › Continue with Google' + (token ? ' and pick any Google account you use.\n3. That’s it — you’re approved automatically, no email to wait for.' : ', using the email the club has for you.') +
+    '\n\nThen tap Install so it sits on your home screen (iPhone: Share › Add to Home Screen).' + (token ? '\n\nThe link is just for you: it works once and lasts 14 days.' : '') + '\n\nTony';
 }
-function inviteButtons(a) {
-  const m = MEM.find(x => x.email === a.id) || {}, phone = (m.phone || a.phone || '').replace(/[^\d+]/g, ''), txt = inviteText(a.name || m.name, a.id);
+function inviteButtons(a, link, token) {
+  const m = MEM.find(x => x.email === a.id) || {}, phone = (m.phone || a.phone || '').replace(/[^\d+]/g, ''), txt = inviteText(a.name || m.name, link, token);
   const wa = phone ? 'https://wa.me/' + (phone.startsWith('0') ? '64' + phone.slice(1) : phone.replace('+', '')) + '?text=' + encodeURIComponent(txt) : 'https://wa.me/?text=' + encodeURIComponent(txt);
   return { txt, wa, sms: 'sms:' + phone + '?body=' + encodeURIComponent(txt) };
 }
-function showInvite(a) {
-  const b = inviteButtons(a);
-  $('inviteBox').innerHTML = '<div class="note ok" style="margin-top:12px"><b>' + esc(a.name || a.id) + '</b> is approved. Send them their link — they sign in with Google using ' + esc(a.id) + ' and go straight in.' +
+async function showInvite(a) {
+  // a one-use link for Site Monitors and committee; administrators are only ever approved by their email address
+  const role = a.role || 'monitor'; let token = '';
+  if (role !== 'admin') {
+    token = Array.from(crypto.getRandomValues(new Uint8Array(18)), x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join('');
+    try { await C.put('invites', token, { role, sites: a.sites || [], name: a.name || '', forEmail: a.id, usedBy: '', expiresMs: Date.now() + 14 * 864e5, created: new Date().toISOString(), createdBy: (C.realUser || C.user).email }); }
+    catch (e) { token = ''; }
+  }
+  const b = inviteButtons(a, APPURL + (token ? '?invite=' + token : ''), token);
+  $('inviteBox').innerHTML = '<div class="note ok" style="margin-top:12px"><b>' + esc(a.name || a.id) + '</b> is approved. Send them their link. ' + (token ? 'When they open it and sign in with any Google account they go straight in — nothing to verify.' : 'They sign in with ' + esc(a.id) + '.') +
     '<a class="big gold" href="' + esc(b.wa) + '" target="_blank" rel="noopener">💬 Send by WhatsApp</a><a class="big line" href="' + esc(b.sms) + '">✉ Send by text message</a>' +
     (navigator.share ? '<button class="big line" type="button" id="invShare">📤 Share another way</button>' : '') + '<button class="big line" type="button" id="invCopy">Copy the message</button></div>';
   if ($('invShare')) $('invShare').onclick = () => navigator.share({ text: b.txt }).catch(() => {});
@@ -256,7 +263,7 @@ $('addAcc').onclick = async () => {
   const nm = $('newEmail').dataset.name || '';
   try { const rec = { role: $('newRole').value, sites: [], added: new Date().toISOString(), addedBy: (C.realUser || C.user).email }; if (nm) rec.name = nm;
     await C.put('access', em, rec); $('newEmail').value = ''; $('memPick').value = ''; $('memInfo').textContent = ''; delete $('newEmail').dataset.name;
-    toast(em + ' added.'); showInvite({ id: em, name: nm, phone: $('newEmail').dataset.phone || '' }); }
+    toast(em + ' added.'); showInvite({ id: em, name: nm, role: rec.role, sites: [], phone: $('newEmail').dataset.phone || '' }); }
   catch (e) { toast('Could not add: ' + (e.code || e.message)); }
 };
 
@@ -317,9 +324,24 @@ function watchCommittee() {
   ['actions', 'updates', 'hub'].forEach(k => comW.push(C.watch(k, l => { comD[k] = l; paint(); })));
 }
 
-C.on('auth', () => { renderTop(); watchAccess(); watchMembers(); watchCommittee(); });
+// arriving from an invitation link: remember it, ask them to sign in, then approve them
+{ const q = new URLSearchParams(location.search), tk = q.get('invite');
+  if (tk) { try { localStorage.setItem('ahgpc-invite', tk); } catch (e) {} q.delete('invite'); history.replaceState(history.state, '', location.pathname + (q.toString() ? '?' + q : '')); } }
+let inviting = false;
+async function tryInvite() {
+  let tk = ''; try { tk = localStorage.getItem('ahgpc-invite') || ''; } catch (e) {}
+  if (!tk || inviting || C.mode === 'local') return;
+  const done = () => { try { localStorage.removeItem('ahgpc-invite'); } catch (e) {} };
+  if (C.realAccess || C.access) { done(); return; }
+  if (!C.user) { const n = $('modeNote'); n.style.display = 'block'; n.innerHTML = '<b>You’ve been invited to the AHGPC Club App.</b> Tap <b>Sign in</b> and choose your Google account — you’ll be approved straight away.<button class="big gold" type="button" id="invSign">Sign in</button>'; $('invSign').onclick = () => $('acct').click(); return; }
+  inviting = true;
+  try { await C.acceptInvite(tk); done(); renderTop(); toast('Welcome — you’re approved as ' + C.roleLabel() + '.'); }
+  catch (e) { done(); const n = $('modeNote'); n.style.display = 'block'; n.innerHTML = '<b>That invitation has already been used or has run out.</b> Ask the person who sent it for a new link.'; }
+  inviting = false;
+}
+C.on('auth', () => { renderTop(); watchAccess(); watchMembers(); watchCommittee(); tryInvite(); });
 C.on('access', () => { renderTop(); watchAccess(); watchMembers(); watchCommittee(); });
-await C.ready; renderTop(); watchAccess(); watchMembers(); watchCommittee();
+await C.ready; renderTop(); watchAccess(); watchMembers(); watchCommittee(); tryInvite();
 </script>
 </body>
 </html>

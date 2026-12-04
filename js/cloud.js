@@ -99,6 +99,15 @@ async function firebaseBackend() {
       b.set(D('system', 'bootstrap'), { by: me, at: new Date().toISOString() });
       await b.commit(); await loadAll(C.realUser || C.user);
     },
+    // invitations: an administrator makes a one-use link; the person who opens it and signs in is approved with that role
+    async getInvite(t) { try { const s = await F.getDoc(D('invites', t)); return s.exists() ? s.data() : null; } catch (e) { return null; } },
+    async acceptInvite(t) {
+      const inv = await C.getInvite(t), me = (C.realUser || C.user).email; if (!inv) throw new Error('not-found');
+      const b = F.writeBatch(db), now = new Date().toISOString();
+      b.set(D('access', me), { role: inv.role, sites: inv.sites || [], name: (C.realUser || C.user).name || inv.name || '', invite: t, added: now, addedBy: inv.createdBy || '' });
+      b.update(D('invites', t), { usedBy: me, usedAt: now });
+      await b.commit(); await loadAll(C.realUser || C.user); emit('access', C.access);
+    },
     async bootstrapped() { try { return (await F.getDoc(D('system', 'bootstrap'))).exists(); } catch (e) { return true; } },
   });
   async function loadAccess() {
@@ -127,7 +136,7 @@ async function firebaseBackend() {
 
 /* ------------------------------------------------------------------ device only */
 function localBackend() {
-  Object.assign(C, { async signInGoogle() {}, async sendLink() {}, async signOut() {}, watch() { return () => {}; }, async put() {}, async remove() {}, async commit() { return 'local'; }, async claimAdmin() {}, async bootstrapped() { return true; } });
+  Object.assign(C, { async signInGoogle() {}, async sendLink() {}, async signOut() {}, async getInvite() { return null; }, async acceptInvite() {}, watch() { return () => {}; }, async put() {}, async remove() {}, async commit() { return 'local'; }, async claimAdmin() {}, async bootstrapped() { return true; } });
   C._authKnown = true;
 }
 

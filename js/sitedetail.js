@@ -5,7 +5,7 @@
 import C from './cloud.js';
 
 export const TYPES = {
-  launch:   { label: 'Launches', one: 'Launch', color: '#F5A623', text: '#0D1117', sym: 'L', kind: 'point' },
+  launch:   { label: 'Take-offs', one: 'Take-off', color: '#F5A623', text: '#0D1117', sym: 'TO', kind: 'point' },
   landing:  { label: 'Landings', one: 'Landing', color: '#2E9E4F', text: '#fff', sym: 'LZ', kind: 'point' },
   parking:  { label: 'Parking', one: 'Parking', color: '#1F6FD1', text: '#fff', sym: 'P', kind: 'point' },
   access:   { label: 'Access routes', one: 'Access route', color: '#00B4D8', kind: 'line' },
@@ -85,7 +85,7 @@ export function start(map, L) {
   function startMove(it) {
     map.closePopup(); moving = { it, from: it.marker.getLatLng() };
     it.marker.dragging.enable(); it.marker.setOpacity(1);
-    bar.innerHTML = '<div style="margin-bottom:10px"><b style="color:#F5A623">Moving the take-off for ' + esc(it.site.name) + '</b><br>Drag the gold L to the right spot, then Save.</div><div style="display:flex;gap:8px">' + btn('mvSave', '✓ Save', '#F5A623', '#0D1117') + btn('mvCancel', 'Cancel', '#fff', '#0D1117') + '</div>' +
+    bar.innerHTML = '<div style="margin-bottom:10px"><b style="color:#F5A623">Moving the take-off for ' + esc(it.site.name) + '</b><br>Drag the gold TO to the right spot, then Save.</div><div style="display:flex;gap:8px">' + btn('mvSave', '✓ Save', '#F5A623', '#0D1117') + btn('mvCancel', 'Cancel', '#fff', '#0D1117') + '</div>' +
       (it.home && (Math.abs(it.home[0] - it.marker.getLatLng().lat) > 1e-6 || Math.abs(it.home[1] - it.marker.getLatLng().lng) > 1e-6) ? '<button id="mvReset" type="button" style="margin-top:10px;background:none;border:0;color:#F5A623;text-decoration:underline;font:14px Arial;cursor:pointer">Put it back where it was originally</button>' : '');
     bar.style.display = 'block'; map.setView(it.marker.getLatLng(), Math.max(map.getZoom(), 16));
     document.getElementById('mvCancel').onclick = () => endMove(false);

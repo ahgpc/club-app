@@ -63,16 +63,18 @@ function render() {
   document.body.classList.toggle('printing', t.v === 'print');
   $('ver').textContent = APP.name + ' ' + APP.version;
   $('acct').innerHTML = C.user ? esc(C.user.name) + ' · <b>' + esc(C.roleLabel()) + '</b>' : 'Sign in';
-  if (C.mode === 'local') { v.innerHTML = hero('☁', 'The club’s cloud is not connected', 'Site packs and work-day forms are shared through the club’s cloud, which is not set up on this copy of the app.'); return; }
+  if (C.mode === 'local') { v.innerHTML = hero('☁', 'The club’s cloud is not connected', 'Site packs and work-day forms are shared through the club’s cloud, which is not set up on this copy of the app.') + safetyHTML(); return; }
   if (!C.isTeam()) {
     v.innerHTML = hero('🔒', C.user ? 'For Site Monitors and the committee' : 'Sign in to open site packs', (C.user ? 'You are signed in as <b>' + esc(C.user.email) + '</b>, but you have not been added as a Site Monitor or committee member yet. Ask a club administrator to add you.' :
       'Site packs and work-day forms hold people’s contact details, so they are for Site Monitors and the committee. Sign in on the home screen first.') +
-      '<a class="big gold" href="index.html">' + (C.user ? '‹ Back to the club app' : 'Go to the home screen to sign in') + '</a><a class="big line" href="map.html">🗺 Open the flying sites map</a>'); return;
+      '<a class="big gold" href="index.html">' + (C.user ? '‹ Back to the club app' : 'Go to the home screen to sign in') + '</a><a class="big line" href="map.html">🗺 Open the flying sites map</a>') + safetyHTML(); return;
   }
   if (!S.ready) { v.innerHTML = '<div class="loading">Loading…</div>'; return; }
   ({ home: vHome, site: vSite, pack: vPack, day: vDay, form: vForm, print: vPrint, people: vPeople, formref: vFormRef }[t.v] || vHome)(t, v);
   Nav.wireBack(v);
 }
+// the club safety plan and tool safety sheets: open to everyone, signed in or not
+const safetyHTML = () => '<h3 class="sec">Safety plans (open to everyone)</h3>' + P.SAFETY.map(d => '<a class="big line formb" href="' + d[0] + '" target="_blank" rel="noopener"><span class="fc">' + d[1] + '</span><span class="grow">' + esc(d[2]) + (d[3] ? '<br><span class="muted">' + esc(d[3]) + '</span>' : '') + '</span><span class="go">›</span></a>').join('');
 const hero = (ic, h, p) => '<div class="hero"><div class="hic">' + ic + '</div><h2>' + h + '</h2><p>' + p + '</p></div>';
 const backBtn = label => '<button class="backbtn in" type="button" data-up>‹ ' + esc(label || 'Back') + '</button>';
 function wireUp(v) { v.querySelectorAll('[data-up]').forEach(b => b.onclick = back); }
@@ -89,7 +91,7 @@ function vHome(t, v) {
     (open.length ? '<h3 class="sec">Work days in progress</h3>' + open.map(dayCard).join('') : '') +
     '<h3 class="sec">Sites with a site pack</h3>' + (withPack.map(row).join('') || '<div class="empty">No site packs yet. Build one in the Site plan builder.</div>') +
     (without.length ? '<details class="more"><summary>Other club sites (' + without.length + ')</summary>' + without.map(row).join('') + '</details>' : '') +
-    '<h3 class="sec">People</h3><button class="big line" type="button" id="goPeople">👥 Tool competency register (SM-03)</button>';
+    '<h3 class="sec">People</h3><button class="big line" type="button" id="goPeople">👥 Tool competency register (SM-03)</button>' + safetyHTML();
   v.querySelectorAll('[data-site]').forEach(b => b.onclick = () => push({ v: 'site', id: b.dataset.site }));
   v.querySelectorAll('[data-day]').forEach(b => b.onclick = () => push({ v: 'day', id: b.dataset.day }));
   $('goPeople').onclick = () => push({ v: 'people' });
@@ -111,7 +113,7 @@ function vSite(t, v) {
     '<div class="card"><label class="lbl" for="newDate" style="margin-top:0">Date of the work day</label><input type="date" id="newDate" value="' + today() + '"><button class="big dark" type="button" id="newDay">➕ Start a work day</button></div>' +
     (days.map(dayCard).join('') || '<div class="empty">No work days recorded for this site yet.</div>') +
     '<h3 class="sec">More</h3><button class="big line" type="button" id="goPeople">👥 Tool competency register (SM-03)</button>' +
-    '<button class="big line" type="button" id="goBuilder">🛠 Open in the Site plan builder (edit the pack, make the PDF)</button>';
+    '<button class="big line" type="button" id="goBuilder">🛠 Open in the Site plan builder (edit the pack, make the PDF)</button>' + safetyHTML();
   wireUp(v);
   if (p) $('goPack').onclick = () => push({ v: 'pack', id });
   $('goPeople').onclick = () => push({ v: 'people' });

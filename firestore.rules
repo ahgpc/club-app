@@ -54,6 +54,16 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create, update: if isAdmin() && okRole(request.resource.data);
       allow delete: if isAdmin() && email != me();
+      // someone opening a one-use invitation an administrator sent them: they get exactly the role and sites on the invitation
+      allow create: if signedIn() && email == me() && request.resource.data.invite is string
+        && exists(/databases/$(db)/documents/invites/$(request.resource.data.invite))
+        && get(/databases/$(db)/documents/invites/$(request.resource.data.invite)).data.usedBy == ''
+        && get(/databases/$(db)/documents/invites/$(request.resource.data.invite)).data.expiresMs > request.time.toMillis()
+        && getAfter(/databases/$(db)/documents/invites/$(request.resource.data.invite)).data.usedBy == me()
+        && request.resource.data.role == get(/databases/$(db)/documents/invites/$(request.resource.data.invite)).data.role
+        && request.resource.data.role in ['monitor', 'committee']
+        && request.resource.data.sites == get(/databases/$(db)/documents/invites/$(request.resource.data.invite)).data.sites
+        && okRole(request.resource.data);
       // the very first administrator: a verified club address, on a database that has none yet
       allow create: if signedIn() && email == me() && me().matches('.*@cloudbase[.]org[.]nz')
         && !exists(bootPath()) && request.resource.data.role == 'admin'
@@ -113,6 +123,15 @@ service cloud.firestore {
         && request.resource.data.byEmail == me()
         && (isAdmin() || owns(get(/databases/$(db)/documents/actions/$(request.resource.data.a)).data.owner));
       allow delete: if isAdmin();
+    }
+    // one-use invitations (the document id is the secret in the link). Never for administrators.
+    match /invites/{t} {
+      allow get: if signedIn();
+      allow list, delete: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.role in ['monitor', 'committee'] && request.resource.data.usedBy == ''
+        && request.resource.data.sites is list && request.resource.data.expiresMs is number;
+      allow update: if signedIn() && resource.data.usedBy == '' && resource.data.expiresMs > request.time.toMillis()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['usedBy', 'usedAt']) && request.resource.data.usedBy == me();
     }
     // the club member list with email addresses — administrators only (names and phones for the team are in packs/_members)
     match /admin/{doc} {
