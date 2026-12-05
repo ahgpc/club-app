@@ -119,6 +119,16 @@ export function start(map, L) {
     box.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);top:54px;z-index:850;width:min(360px,calc(100% - 20px));font-family:Arial,sans-serif';
     box.innerHTML = '<input type="search" id="siteFindIn" placeholder="🔍 Find a flying site…" autocomplete="off" aria-label="Find a flying site" style="width:100%;height:42px;border-radius:21px;border:2px solid #F5A623;background:rgba(13,17,23,.94);color:#fff;font-size:16px;padding:0 16px;outline:none;box-shadow:0 2px 8px rgba(0,0,0,.5)"><div id="siteFindList" style="display:none;margin-top:4px;background:#0D1117;border:2px solid #F5A623;border-radius:12px;overflow:hidden;max-height:50vh;overflow-y:auto"></div>';
     holder.appendChild(box); L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
+    // sit between the two panels when there is room (wide screens, website embed); otherwise just under their title bars (phones)
+    const place = () => {
+      const w = document.getElementById('wind-filter'), c = document.getElementById('controls'), h = holder.getBoundingClientRect();
+      if (!w || !c) return;
+      const wr = w.getBoundingClientRect(), cr = c.getBoundingClientRect(), gap = cr.left - wr.right - 16;
+      if (gap >= 200) { const wd = Math.min(360, gap); box.style.transform = 'none'; box.style.width = wd + 'px'; box.style.left = (wr.right + 8 + (gap - wd) / 2 - h.left) + 'px'; box.style.top = Math.max(6, wr.top - h.top - 4) + 'px'; }
+      else { box.style.transform = 'translateX(-50%)'; box.style.left = '50%'; box.style.width = 'min(360px,calc(100% - 20px))'; box.style.top = '54px'; }
+    };
+    place(); window.addEventListener('resize', place);
+    if (window.ResizeObserver) { const ro = new ResizeObserver(place); ['wind-filter', 'controls'].forEach(i => { const e = document.getElementById(i); if (e) ro.observe(e); }); }
     const inp = box.querySelector('#siteFindIn'), list = box.querySelector('#siteFindList');
     const paint = () => { const q = inp.value.trim().toLowerCase(); if (!q) { list.style.display = 'none'; return; }
       const hits = items().filter(it => it.site.name.toLowerCase().includes(q)).sort((a, b) => (b.site.name.toLowerCase().startsWith(q) - a.site.name.toLowerCase().startsWith(q)) || a.site.name.localeCompare(b.site.name)).slice(0, 8);

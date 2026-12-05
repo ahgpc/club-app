@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<style>#header .homebtn{display:inline-flex;align-items:center;min-height:44px;background:#F5A623;color:#0D1117;text-decoration:none;font-size:17px;font-weight:bold;border-radius:12px;padding:8px 14px 8px 10px;flex:none;line-height:1}#header .homebtn:active{transform:scale(.97)}</style>
+<style>html.framed #header .homebtn,html.framed #save-btn{display:none!important}#header .homebtn{display:inline-flex;align-items:center;min-height:44px;background:#F5A623;color:#0D1117;text-decoration:none;font-size:17px;font-weight:bold;border-radius:12px;padding:8px 14px 8px 10px;flex:none;line-height:1}#header .homebtn:active{transform:scale(.97)}</style>
 <style>/* required styles */
 
 .leaflet-pane,
@@ -2803,7 +2803,8 @@ document.getElementById('tog-traffic').addEventListener('change', function(e) {
 });
 
 // ── Auto-collapse panels on small screens ────────────────────────
-if (window.innerWidth < 500) {
+if (FRAMED) { document.documentElement.classList.add('framed'); var fb = document.getElementById('fs-btn'); if (fb) { fb.textContent = '↗ Open the app'; fb.onclick = function (e) { e.stopImmediatePropagation(); window.open(location.href.replace(/[?#].*$/, '').replace(/map\.html$/, ''), '_blank', 'noopener'); }; } }
+if (window.innerWidth < 500 || window.innerHeight < 640 || FRAMED) {
   togglePanel('wf');
   togglePanel('ctrl');
 }
