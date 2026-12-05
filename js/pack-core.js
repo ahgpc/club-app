@@ -92,7 +92,7 @@ export function forms(p) {
       ['h', 'Part A — Plan (at least 2 days before)'],
       ['h2', '1 · Landowner / ranger notification'],
       ['choice', 'notified', 'Notified as required by the Site Annex?', ['Yes', 'No — do not proceed']],
-      ['text', 'notify_person', 'Person notified'], ['when', 'notify_when', 'Date and time notified'], ['text', 'notify_method', 'Method (phone / email)'],
+      ['text', 'notify_person', 'Person notified'], ['when', 'notify_when', 'Date notified'], ['text', 'notify_method', 'Method (phone / email)'],
       ['area', 'notify_notes', 'Anything the landowner / ranger advised', 'Operational considerations or changes to known hazards'],
       ['h2', '2 · Planned tasks'],
       ['area', 'tasks', 'Tasks and work areas', 'Refer to the approved areas in the Site Annex'],

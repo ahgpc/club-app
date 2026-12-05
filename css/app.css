@@ -303,3 +303,9 @@ details.pk.flash > summary { animation:flash 1.6s ease 1; } @keyframes flash { 0
 .pickmore { padding:8px 12px; font-size:13px; color:#6b6355; background:#faf7ef; }
 .chipset { display:flex; flex-wrap:wrap; gap:8px; margin:4px 0 2px; }
 .chipset .oc b { color:var(--brown); margin-left:4px; } .chipset .oc.on b { color:var(--gold); }
+
+.opadd { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 4px; position:relative; } .opadd input { flex:1 1 180px; min-width:0; } .opadd select { flex:0 0 auto; width:auto; min-height:46px; } .opadd .picklist { top:100%; }
+.ckrow { display:flex; align-items:center; gap:8px; border-bottom:1px solid #f0e8d6; } .ckrow .tick { flex:1; border-bottom:0; }
+.nab { flex:none; border:2px solid #cdbb92; background:#fff; border-radius:10px; padding:6px 10px; font:inherit; font-size:13px; font-weight:bold; color:#555; min-height:38px; }
+.nab.on { background:var(--dark); color:var(--gold); border-color:var(--dark); }
+.ckrow.na .tick span { text-decoration:line-through; color:#888; } .ckrow.na .tick input { opacity:.35; }

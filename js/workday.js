@@ -245,13 +245,13 @@ function field(it, o) {
   const lab = label ? '<label class="lbl" for="f_' + k + '">' + fmt(label) + '</label>' : '';
   if (kind === 'area') return lab + '<textarea id="f_' + k + '" data-k="' + k + '" rows="3" placeholder="' + esc(a || '') + '">' + esc(val) + '</textarea>';
   if (kind === 'time') return lab + '<div class="withbtn"><input type="time" id="f_' + k + '" data-k="' + k + '" value="' + esc(val) + '"><button class="nowb" type="button" data-now="' + k + '">Now</button></div>';
-  if (kind === 'when') { const ok = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(val);   // calendar and clock pickers; an older typed answer is kept and shown until it is replaced
-    return lab + '<div class="withbtn"><input type="datetime-local" id="f_' + k + '" data-k="' + k + '" value="' + (ok ? esc(val.slice(0, 16)) : '') + '"><button class="nowb" type="button" data-whennow="' + k + '">Now</button></div>' + (val && !ok ? '<div class="hintl">Typed earlier: ' + esc(val) + '. Pick the date and time above to replace it.</div>' : ''); }
+  if (kind === 'when') { const ok = /^\d{4}-\d{2}-\d{2}/.test(val);   // date only; an older date-and-time answer keeps its date
+    return lab + '<div class="withbtn"><input type="date" id="f_' + k + '" data-k="' + k + '" value="' + (ok ? esc(val.slice(0, 10)) : '') + '"><button class="nowb" type="button" data-today="' + k + '">Today</button></div>' + (val && !ok ? '<div class="hintl">Typed earlier: ' + esc(val) + '. Pick the date above to replace it.</div>' : ''); }
   if (kind === 'date') return lab + '<div class="withbtn"><input type="date" id="f_' + k + '" data-k="' + k + '" value="' + esc(val) + '"><button class="nowb" type="button" data-today="' + k + '">Today</button></div>';
   if (kind === 'text' || kind === 'tel' || kind === 'num') return lab + '<input type="' + (kind === 'num' ? 'number' : kind) + '"' + (kind === 'num' ? ' inputmode="decimal" min="0" step="any"' : '') + ' id="f_' + k + '" data-k="' + k + '" value="' + esc(val) + '" placeholder="' + esc(a || '') + '">';
   if (kind === 'choice') return '<div class="lbl">' + esc(label) + '</div><div class="seg wrap" data-choice="' + k + '">' + a.map(x => '<button type="button" data-v="' + esc(x) + '"' + (val === x ? ' class="on"' : '') + '>' + esc(x) + '</button>').join('') + '</div>';
   if (kind === 'checks') { const c = o[k] || {}, all = a.concat(Object.keys(c).filter(x => !a.includes(x)));
-    return (label ? '<div class="lbl">' + esc(label) + '</div>' : '') + '<div class="cks" data-checks="' + k + '">' + all.map(x => '<label class="tick"><input type="checkbox" data-l="' + esc(x) + '"' + (c[x] ? ' checked' : '') + '><span>' + fmt(x) + '</span></label>').join('') +
+    return (label ? '<div class="lbl">' + esc(label) + '</div>' : '') + '<div class="cks" data-checks="' + k + '">' + all.map(x => '<div class="ckrow' + (c[x] === 'na' ? ' na' : '') + '"><label class="tick"><input type="checkbox" data-l="' + esc(x) + '"' + (c[x] === true ? ' checked' : '') + (c[x] === 'na' ? ' disabled' : '') + '><span>' + fmt(x) + '</span></label><button type="button" class="nab' + (c[x] === 'na' ? ' on' : '') + '" data-na="' + esc(x) + '" aria-pressed="' + (c[x] === 'na') + '">N/A</button></div>').join('') +
       '<div class="withbtn addrow"><input type="text" data-addto="' + k + '" placeholder="Add another…" aria-label="Add another"><button class="nowb" type="button" data-addbtn="' + k + '">Add</button></div></div>'; }
   if (kind === 'rows' && k === 'operators') return opsHTML(o[k] || []);
   if (kind === 'rows') { const rows = o[k] || [];
@@ -270,15 +270,15 @@ function field(it, o) {
 const toolKey = t => /brush|weed/i.test(t) ? 'ts02' : /chain/i.test(t) ? 'ts03' : /hedge/i.test(t) ? 'ts04' : /pole/i.test(t) ? 'ts05' : '';
 const opsText = r => (r.opl || []).map(x => x.n + ' (' + x.l + ')').concat(String(r.opx || '').trim() ? [r.opx.trim()] : []).join(', ');
 function opsHTML(rows) {
-  return '<div class="lbl">Powered tools: who is operating</div><div class="hintl">Tap the people operating each tool. The list and levels come from the tool competency register (<a href="#" class="ref" data-ref="sm03">SM-03</a>).</div><div data-rows="operators">' + rows.map((r, i) => {
-    const key = toolKey(r.tool || ''), have = key ? S.people.filter(p => (p.lv || {})[key]).sort((a, b) => a.name.localeCompare(b.name)) : [], sel = (r.opl || []).map(x => x.n);
-    const needSup = (r.opl || []).some(x => x.l === 'L' || x.l === 'S'), sups = have.filter(p => /^[IT]$/.test(p.lv[key]) && !sel.includes(p.name));
+  const lvOf = (n, key) => { const p = S.people.find(x => x.name.toLowerCase() === String(n).toLowerCase()); return (p && key && (p.lv || {})[key]) || ''; };
+  return '<div class="lbl">Powered tools: who is operating</div><div class="hintl">Add the people operating each tool from the club list. Levels come from the tool competency register (<a href="#" class="ref" data-ref="sm03">SM-03</a>); a level you set here for someone new is saved to it.</div><div data-rows="operators">' + rows.map((r, i) => {
+    const key = toolKey(r.tool || ''), opl = r.opl || [], needSup = opl.some(x => x.l === 'L' || x.l === 'S'), sups = opl.filter(x => /^[IT]$/.test(x.l));
     return '<div class="rowc"><button class="rdel" type="button" data-rdel="' + i + '" aria-label="Remove">✕</button><label class="sl">Powered tool</label><input type="text" data-c="tool" data-i="' + i + '" value="' + esc(r.tool || '') + '">' +
-      '<label class="sl">Operators (tap to choose)</label>' + (have.length ? '<div class="chipset">' + have.map(p => '<button type="button" class="oc' + (sel.includes(p.name) ? ' on' : '') + '" data-op="' + i + '" data-n="' + esc(p.name) + '" data-l="' + esc(p.lv[key]) + '">' + esc(p.name) + '<b>' + esc(p.lv[key]) + '</b></button>').join('') + '</div>'
-        : '<div class="muted">' + (key ? 'Nobody has a level for this tool on the register yet.' : 'Type the tool name above to see who can use it.') + '</div>') +
-      '<label class="sl">Someone not on the register (name and level)</label><input type="text" data-c="opx" data-i="' + i + '" value="' + esc(r.opx || '') + '" placeholder="e.g. Tony Ross (L)">' +
-      '<label class="sl">Supervisor for L / S (must be I or T)' + (needSup && !String(r.sup || '').trim() ? ' <span class="req">needed</span>' : '') + '</label>' + (sups.length ? '<div class="chipset">' + sups.map(p => '<button type="button" class="oc' + (r.sup === p.name + ' (' + p.lv[key] + ')' ? ' on' : '') + '" data-sup="' + i + '" data-v="' + esc(p.name + ' (' + p.lv[key] + ')') + '">' + esc(p.name) + '<b>' + esc(p.lv[key]) + '</b></button>').join('') + '</div>' : '') +
-      '<input type="text" data-c="sup" data-i="' + i + '" value="' + esc(r.sup || '') + '" placeholder="Supervisor">' + '</div>'; }).join('') +
+      '<label class="sl">Operators</label>' + (opl.length ? '<div class="chipset">' + opl.map(x => '<button type="button" class="oc on" data-op="' + i + '" data-n="' + esc(x.n) + '" title="Tap to remove">' + esc(x.n) + '<b>' + esc(x.l) + '</b> ✕</button>').join('') + '</div>' : '<div class="muted">Nobody added yet.</div>') +
+      (r.opx ? '<label class="sl">Typed earlier</label><input type="text" data-c="opx" data-i="' + i + '" value="' + esc(r.opx) + '">' : '') +
+      '<div class="opadd"><input type="text" data-opname="' + i + '" placeholder="Add an operator: start typing a name" autocomplete="off"><select data-oplv="' + i + '" aria-label="Level">' + [['L', 'L · Learner'], ['S', 'S · Supervised'], ['I', 'I · Independent'], ['T', 'T · Trainer']].map(l => '<option value="' + l[0] + '">' + l[1] + '</option>').join('') + '</select><button class="nowb" type="button" data-opadd="' + i + '">Add</button></div>' +
+      '<label class="sl">Supervisor for L / S (must be I or T)' + (needSup && !String(r.sup || '').trim() ? ' <span class="req">needed</span>' : '') + '</label>' + (sups.length ? '<div class="chipset">' + sups.map(x => '<button type="button" class="oc' + (r.sup === x.n + ' (' + x.l + ')' ? ' on' : '') + '" data-sup="' + i + '" data-v="' + esc(x.n + ' (' + x.l + ')') + '">' + esc(x.n) + '<b>' + esc(x.l) + '</b></button>').join('') + '</div>' : '') +
+      '<input type="text" data-c="sup" data-i="' + i + '" data-supname="' + i + '" value="' + esc(r.sup || '') + '" placeholder="Supervisor: start typing a name" autocomplete="off">' + '</div>'; }).join('') +
     '<button class="big line small" type="button" data-radd>➕ Add a powered tool</button></div>';
 }
 function signonHTML(o, k) {
@@ -332,11 +332,12 @@ function bind(v, o, def, t, d) {
   const ch = now => changed(t, d, now), redo = () => { const y = scrollY; render(); scrollTo(0, y); };
   v.querySelectorAll('[data-k]').forEach(e => e.oninput = () => { o[e.dataset.k] = e.value; ch(); });
   v.querySelectorAll('[data-now]').forEach(b => b.onclick = () => { o[b.dataset.now] = nowT(); ch(true); redo(); });
-  v.querySelectorAll('[data-whennow]').forEach(b => b.onclick = () => { o[b.dataset.whennow] = today() + 'T' + nowT(); ch(true); redo(); });
   v.querySelectorAll('[data-today]').forEach(b => b.onclick = () => { o[b.dataset.today] = today(); ch(true); redo(); });
   v.querySelectorAll('[data-choice]').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => { const k = g.dataset.choice; o[k] = o[k] === b.dataset.v ? '' : b.dataset.v; ch(true); g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === o[k])); }));
   v.querySelectorAll('[data-checks]').forEach(g => { const k = g.dataset.checks; o[k] = o[k] || {};
     g.querySelectorAll('[data-l]').forEach(cb => cb.onchange = () => { o[k][cb.dataset.l] = cb.checked; ch(true); });
+    g.querySelectorAll('[data-na]').forEach(b => b.onclick = () => { const x = b.dataset.na, na = o[k][x] !== 'na'; o[k][x] = na ? 'na' : false; ch(true);
+      const row = b.closest('.ckrow'), cb = row.querySelector('input'); row.classList.toggle('na', na); b.classList.toggle('on', na); b.setAttribute('aria-pressed', na); cb.checked = false; cb.disabled = na; });
     const add = () => { const inp = g.querySelector('[data-addto]'), x = inp.value.trim(); if (!x) return; o[k][x] = true; ch(true); redo(); };
     g.querySelector('[data-addbtn]').onclick = add; g.querySelector('[data-addto]').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }; });
   v.querySelectorAll('[data-rows],[data-insp],[data-notif]').forEach(g => { const k = g.dataset.rows || g.dataset.insp || g.dataset.notif; o[k] = o[k] || [];
@@ -344,6 +345,23 @@ function bind(v, o, def, t, d) {
     g.querySelectorAll('[data-c="opx"]').forEach(e => e.addEventListener('input', () => { const r = o[k][+e.dataset.i]; r.ops = opsText(r); }));
     g.querySelectorAll('[data-c="tool"]').forEach(e => e.addEventListener('change', () => { if (k === 'operators') redo(); }));
     g.querySelectorAll('[data-op]').forEach(b => b.onclick = () => { const r = o[k][+b.dataset.op]; r.opl = r.opl || []; const j = r.opl.findIndex(x => x.n === b.dataset.n); if (j >= 0) r.opl.splice(j, 1); else r.opl.push({ n: b.dataset.n, l: b.dataset.l }); r.ops = opsText(r); ch(true); redo(); });
+    g.querySelectorAll('[data-opname]').forEach(inp => { const i = +inp.dataset.opname, r = o[k][i], key = toolKey(r.tool || ''), sel = g.querySelector('[data-oplv="' + i + '"]');
+      const lv = n => { const p = S.people.find(x => x.name.toLowerCase() === String(n).toLowerCase()); return (p && key && (p.lv || {})[key]) || ''; };
+      const setLv = () => { const l = lv(inp.value.trim()); if (l) sel.value = l; };
+      const add = () => { const n = inp.value.replace(/\s+/g, ' ').trim(); if (!n) { toast('Type or pick the person’s name.'); return; }
+        const known = allNames().find(x => x.toLowerCase() === n.toLowerCase()) || n; r.opl = r.opl || [];
+        if (r.opl.some(x => x.n.toLowerCase() === known.toLowerCase())) { toast(esc(known) + ' is already an operator.'); return; }
+        const l = sel.value; r.opl.push({ n: known, l }); r.ops = opsText(r);
+        // someone new, or with no level for this tool yet: keep it on the competency register so nobody types it again
+        if (key && !lv(known)) { let p = S.people.find(x => x.name.toLowerCase() === known.toLowerCase());
+          if (!p) { const mem = S.members.find(m => m.name.toLowerCase() === known.toLowerCase()); p = { name: known, phone: (mem && mem.phone) || '', email: '', lv: {} }; S.people.push(p); }
+          p.lv = Object.assign({}, p.lv, { [key]: l }); const { id, updated, updatedBy, ...rec } = p; C.put('people', C.siteId(known), rec).catch(() => {}); toast(esc(known) + ' added, and saved to the competency register at level ' + l + '.'); }
+        ch(true); redo(); };
+      picker(inp, () => allNames().filter(n => !(r.opl || []).some(x => x.n.toLowerCase() === n.toLowerCase())).map(n => ({ name: n, sub: lv(n) ? 'Level ' + lv(n) + ' on the register' : 'No level recorded for this tool' })), () => setLv());
+      inp.addEventListener('change', setLv); inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
+      g.querySelector('[data-opadd="' + i + '"]').onclick = add; });
+    g.querySelectorAll('[data-supname]').forEach(inp => { const r = o[k][+inp.dataset.supname], key = toolKey(r.tool || '');
+      picker(inp, () => S.people.filter(p => key && /^[IT]$/.test((p.lv || {})[key] || '')).map(p => ({ name: p.name + ' (' + p.lv[key] + ')', sub: 'Level ' + p.lv[key] })), () => { r.sup = inp.value; ch(true); }); });
     g.querySelectorAll('[data-sup]').forEach(b => b.onclick = () => { const r = o[k][+b.dataset.sup]; r.sup = r.sup === b.dataset.v ? '' : b.dataset.v; ch(true); redo(); });
     g.querySelectorAll('[data-ic]').forEach(cb => cb.onchange = () => { const r = o[k][+cb.dataset.i]; r.ok = r.ok || []; r.ok[+cb.dataset.ic] = cb.checked; ch(true); });
     g.querySelectorAll('[data-nd]').forEach(cb => cb.onchange = () => { const r = o[k][+cb.dataset.nd]; r.done = cb.checked; if (cb.checked && !r.date) r.date = today(); ch(true); redo(); });
@@ -389,14 +407,14 @@ function show(it, o) {
   const row = (l, h) => '<tr><th>' + esc(l) + '</th><td>' + (h || '<span class="blank">—</span>') + '</td></tr>';
   if (kind === 'h') return '</table><h4>' + esc(k) + '</h4><table class="ro">';
   if (kind === 'h2') return '</table><h5>' + esc(k) + '</h5><table class="ro">';
-  if (kind === 'checks') { const c = val || {}, all = a.concat(Object.keys(c).filter(x => !a.includes(x))); return '</table><ul class="rock">' + all.map(x => '<li class="' + (c[x] ? 'y' : 'n') + '">' + (c[x] ? '☑' : '☐') + ' ' + esc(x) + '</li>').join('') + '</ul><table class="ro">'; }
+  if (kind === 'checks') { const c = val || {}, all = a.concat(Object.keys(c).filter(x => !a.includes(x))); return '</table><ul class="rock">' + all.map(x => (c[x] === 'na' ? '<li class="n">N/A <s>' + esc(x) + '</s></li>' : '<li class="' + (c[x] ? 'y' : 'n') + '">' + (c[x] ? '☑' : '☐') + ' ' + esc(x) + '</li>')).join('') + '</ul><table class="ro">'; }
   if (kind === 'rows') { const rows = (val || []).filter(r => a.some(c => r[c[0]])); return '</table>' + (label ? '<div class="rol">' + esc(label) + '</div>' : '') + (rows.length ? '<table class="rot"><tr>' + a.map(c => '<th>' + esc(c[1]) + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + a.map(c => '<td>' + esc(r[c[0]] || '') + '</td>').join('') + '</tr>').join('') + '</table>' : '<div class="blank">None recorded</div>') + '<table class="ro">'; }
   if (kind === 'insp') { const rows = (val || []).filter(r => r.tool || (r.ok || []).some(Boolean)); return '</table>' + (rows.length ? '<table class="rot"><tr><th>Tool / ID</th>' + P.INSP.map(x => '<th>' + esc(x) + '</th>').join('') + '</tr>' + rows.map(r => '<tr><td>' + esc(r.tool || '') + '</td>' + P.INSP.map((x, j) => '<td class="c">' + ((r.ok || [])[j] ? '☑' : '☐') + '</td>').join('') + '</tr>').join('') + '</table>' : '<div class="blank">No powered tools inspected</div>') + '<table class="ro">'; }
   if (kind === 'notif') return '</table><table class="rot"><tr><th>Notified</th><th>Done</th><th>Who / how</th><th>Date</th></tr>' + (val || []).map(r => '<tr><td>' + esc(r.who) + '</td><td class="c">' + (r.done ? '☑' : '☐') + '</td><td>' + esc(r.how || '') + '</td><td>' + esc(nice(r.date)) + '</td></tr>').join('') + '</table><table class="ro">';
   if (kind === 'signon') { const reg = val || []; return '</table><div class="decl">' + esc(P.DECL) + '</div>' + (reg.length ? '<table class="rot"><tr><th>Name</th><th>Tools &amp; level</th><th>Signed on (ticked by)</th><th>Signed off</th><th>Injury / near miss?</th></tr>' + reg.map(r => { const pp = S.people.find(p => p.name.toLowerCase() === r.name.toLowerCase());
       return '<tr><td>' + esc(r.name) + '</td><td>' + esc(P.toolSummary(pp)) + '</td><td>' + (r.on ? '☑ ' + esc(r.by || '') + (r.late ? ' (recorded after the day)' : '') : '☐ not signed on') + '</td><td class="c">' + (r.off ? '☑' : (r.on ? '☐' : '')) + '</td><td class="c">' + esc(r.on ? (r.inj || 'N') : '') + '</td></tr>'; }).join('') + '</table>' : '<div class="blank">Nobody on the register</div>') +
       '<p>' + (o.all ? '☑' : '☐') + ' All volunteers accounted for at finish' + (o.all_at ? ' — ' + esc(o.all_at) : '') + '</p><table class="ro">'; }
-  if (kind === 'when') return row(label, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(val) ? esc(nice(val.slice(0, 10)) + ', ' + val.slice(11, 16)) : esc(val));
+  if (kind === 'when') return row(label, /^\d{4}-\d{2}-\d{2}/.test(val) ? esc(nice(val.slice(0, 10))) : esc(val));
   if (kind === 'date') return row(label, val ? esc(nice(val)) : '');
   return row(label, val ? esc(val).replace(/\n/g, '<br>') : '');
 }
@@ -407,7 +425,7 @@ function textOf(def, o, d) {   // plain words for an email
   const L = ['AHGPC ' + def.code + ' ' + def.title, 'Site: ' + d.site, ''];
   def.items.forEach(([kind, k, label, a]) => { const val = o[k];
     if (kind === 'h' || kind === 'h2') L.push('', k.toUpperCase());
-    else if (kind === 'checks') Object.keys(val || {}).filter(x => val[x]).forEach(x => L.push('[x] ' + x));
+    else if (kind === 'checks') Object.keys(val || {}).filter(x => val[x]).forEach(x => L.push((val[x] === 'na' ? '[N/A] ' : '[x] ') + x));
     else if (kind === 'rows') (val || []).forEach(r => { const s = a.map(c => r[c[0]]).filter(Boolean).join(' | '); if (s) L.push('- ' + s); });
     else if (kind === 'notif') (val || []).forEach(r => L.push((r.done ? '[x] ' : '[ ] ') + r.who + (r.how ? ' — ' + r.how : '') + (r.date ? ' — ' + r.date : '')));
     else if (val) L.push(label + ': ' + val); });
