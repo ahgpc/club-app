@@ -16,7 +16,7 @@ TYPES = {'.html': 'text/html', '.js': 'application/javascript', '.mjs': 'applica
          '.pdf': 'application/pdf', '.webmanifest': 'application/manifest+json'}
 
 DB = {'access': {'tony@cloudbase.org.nz': {'role': 'admin', 'sites': []}, 'robbo@example.com': {'role': 'monitor', 'sites': ['te-arai-point']},
-                 'sam@example.com': {'role': 'committee', 'sites': []}}, 'sites': {}, 'packs': {}, 'people': {}, 'workdays': {}, 'admin': {}, 'invites': {},
+                 'sam@example.com': {'role': 'committee', 'sites': []}}, 'sites': {}, 'packs': {}, 'people': {}, 'workdays': {}, 'admin': {}, 'invites': {}, 'seen': {},
       'actions': {}, 'updates': {}, 'roster': {}, 'hub': {}, 'decisions': {}, 'further': {}, 'incidents': {}, 'notes': {}, 'log': {}}
 STAT = ['Open', 'In progress', 'Blocked', 'Done', 'Closed']
 COMMITTEE_COLLS = ('actions', 'updates', 'roster', 'hub', 'decisions', 'further', 'incidents', 'notes')
@@ -37,7 +37,7 @@ def affected(old, new): return {k for k in set(old) | set(new) if old.get(k, obj
 def ok_role(d): return d.get('role') in ('admin', 'committee', 'monitor') and isinstance(d.get('sites', []), list) and ('initials' not in d or (isinstance(d['initials'], str) and re.match(r'^[A-Z]{0,4}$', d['initials'])))
 def may_read(coll, who):
     if coll == 'sites': return True
-    if coll in ('access', 'log', 'admin'): return role(who) == 'admin'
+    if coll in ('access', 'log', 'admin', 'seen'): return role(who) == 'admin'
     if coll in ('packs', 'people', 'workdays'): return team(who)
     if coll in COMMITTEE_COLLS: return committee(who)
     return False
@@ -56,6 +56,9 @@ def may_write(coll, sid, who, old, new):   # new is None for a delete; mirrors f
         return bool(who and sid == who and inv and inv.get('usedBy') == '' and inv.get('expiresMs', 0) > __import__('time').time() * 1000 and new.get('role') == inv.get('role') and new.get('role') in ('monitor', 'committee') and new.get('sites') == inv.get('sites') and ok_role(new))
     if coll == 'access': return (adm and sid != who) if new is None else (adm and ok_role(new))
     if coll == 'admin': return adm
+    if coll == 'seen':
+        if new is None: return adm
+        return bool(acc(who)) and new.get('e') == who and isinstance(new.get('d'), str) and sid == who + '__' + new['d'] and set(new) <= {'e', 'd', 'at', 'ver', 'updated', 'updatedBy'}
     if coll == 'sites': return adm if new is None else can_site(who, sid)
     if coll == 'packs': return adm if new is None else can_site(who, sid)
     if coll == 'people': return committee(who) if new is None else team(who)
@@ -268,6 +271,30 @@ with sync_playwright() as p:
     I1.close(); I2.close()
     check('every person in the list has a send-invitation button', h.locator('#accRows [data-inv]').count() == h.locator('#accRows tr[data-id]').count())
     h.screenshot(path=f'{OUT}/home-admin.png', full_page=True)
+    # ---- team activity (administrators): last seen, actions assigned and closed
+    day = __import__('datetime').date.today()
+    check('opening the app notes that a signed-in team member was seen today (date and version only)', any(v.get('e') == 'tony@cloudbase.org.nz' and set(v) <= {'e', 'd', 'at', 'ver', 'updated', 'updatedBy'} for v in DB['seen'].values()), list(DB['seen'])[:3])
+    check('…nobody can write a "seen" note for someone else, and only administrators can read them', not may_write('seen', 'tony@cloudbase.org.nz__2026-01-01', 'robbo@example.com', None, {'e': 'tony@cloudbase.org.nz', 'd': '2026-01-01'}) and may_write('seen', 'robbo@example.com__2026-01-01', 'robbo@example.com', None, {'e': 'robbo@example.com', 'd': '2026-01-01'}) and not may_read('seen', 'robbo@example.com') and not may_read('seen', 'sam@example.com'))
+    keep = {k: dict(DB[k]) for k in ('actions', 'seen', 'access')}
+    DB['access']['sam@example.com'] = dict(DB['access']['sam@example.com'], initials='SM', name='Sam Member')
+    old = (day - __import__('datetime').timedelta(days=20)).isoformat()
+    DB['seen']['sam@example.com__' + old] = {'e': 'sam@example.com', 'd': old, 'ver': '1.6.0'}
+    DB['actions'].update({'T1': {'id': 'T1', 'text': 'a', 'owner': 'SM', 'status': 'Open', 'due': '2020-01-01'}, 'T2': {'id': 'T2', 'text': 'b', 'owner': 'SM / TR', 'status': 'Done', 'closeNote': 'x', 'lastAt': day.isoformat() + 'T00:00:00Z'},
+                          'T3': {'id': 'T3', 'text': 'c', 'owner': 'All', 'status': 'Open'}})
+    ta = page(A, 'activity.html?as=tony@cloudbase.org.nz'); ta.wait_for_timeout(2500)
+    sm = ta.evaluate("__activity.people.find(p=>p.email==='sam@example.com')"); kk = ta.evaluate("__activity.k")
+    check('team activity counts each person’s actions: assigned, open, overdue and closed out', sm and (sm['assigned'], sm['open'], sm['overdue'], sm['closed'], sm['closed90']) == (2, 1, 1, 1, 1), str(sm))
+    check('…shows when they were last seen, and flags a quiet member', sm and sm['last'] == old and sm['state'] == 'q' and '20 days ago' in ta.inner_text('[data-p="sam@example.com"]'))
+    check('…a member who has never opened the app shows as not seen yet', ta.evaluate("__activity.people.find(p=>p.email==='robbo@example.com').state") in ('n', 'a') and 'Tony' not in ta.inner_text('[data-p="robbo@example.com"] h4'))
+    check('…and the totals include shared actions', kk['open'] >= 2 and kk['overdue'] >= 1 and kk['closed30'] >= 1, str(kk))
+    with ta.expect_download() as dl: ta.click('#csv')
+    check('…it exports to a spreadsheet file', dl.value.suggested_filename.startswith('AHGPC team activity') and 'Sam Member' in open(dl.value.path(), encoding='utf-8-sig').read())
+    ta.screenshot(path=f'{OUT}/activity.png', full_page=True)
+    tr = page(B, 'activity.html?as=robbo@example.com'); tr.wait_for_timeout(1500)
+    check('team activity is closed to everyone but administrators', 'for administrators' in tr.inner_text('#view') and tr.locator('.pc').count() == 0)
+    tr.close(); ta.close()
+    for k in keep: DB[k].clear(); DB[k].update(keep[k])
+
     hv = page(B, '?as=robbo@example.com'); hv.wait_for_timeout(800); no_install(hv)
     check('monitor does not see access list', not hv.is_visible('#adminBox'))
 

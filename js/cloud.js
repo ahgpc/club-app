@@ -9,6 +9,7 @@ const lower = s => String(s || '').trim().toLowerCase();
 export const siteId = name => lower(name).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'site';
 const listeners = { auth: [], status: [], access: [] };
 import * as VA from './viewas.js';
+import { ping } from './ping.js';
 const emit = (ev, v) => (listeners[ev] || []).forEach(f => { try { f(v); } catch (e) { console.error(e); } });
 const delay = ms => new Promise(r => setTimeout(r, ms));
 const mode = firebaseConfig && firebaseConfig.apiKey ? 'firebase' : 'local';
@@ -143,6 +144,6 @@ function localBackend() {
 
 C.ready = (mode === 'firebase' ? firebaseBackend() : Promise.resolve(localBackend()))
   .catch(e => { console.error('cloud', e); C.mode = 'local'; localBackend(); })
-  .then(() => { emit('auth', C.user); C._status(); return C; });
+  .then(() => { emit('auth', C.user); C._status(); ping(C); C.on('access', () => ping(C)); return C; });
 window.AHGPC = C;
 export default C;

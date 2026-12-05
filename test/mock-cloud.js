@@ -1,6 +1,7 @@
 // Test stand-in for js/cloud.js (the automated tests swap it in). Talks to /__db/ on the test server, which
 // applies the same permissions as firestore.rules. Who you are comes from ?as=email in the address.
 import * as VA from '../js/viewas.js';
+import { ping } from '../js/ping.js';
 export const canon = e => { e = String(e || '').trim().toLowerCase(); const m = /^([^@]+)@(gmail|googlemail)\.com$/.exec(e); return m ? m[1].split('+')[0].replace(/\./g, '') + '@gmail.com' : e; };
 const lower = s => String(s || '').trim().toLowerCase();
 export const siteId = name => lower(name).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'site';
@@ -56,5 +57,6 @@ window.__goOnline = async () => { window.__offline = false; while (outbox.length
 C.ready = (async () => { if (email) { const r = await api('GET', 'access/' + encodeURIComponent(email)); C.access = r.ok ? await r.json() : null; } VA.apply(C); C._authKnown = true; emit('auth', C.user); return C; })();
 // like the real one: notice when an administrator changes this person's access
 if (email) setInterval(async () => { try { const r = await api('GET', 'access/' + encodeURIComponent(email)); const a = r.ok ? await r.json() : null; if (JSON.stringify(a) !== JSON.stringify(C.realAccess)) { C.user = C.realUser; C.access = a; VA.apply(C); emit('access', C.access); } } catch (e) {} }, 700);
+C.ready.then(() => ping(C));
 window.AHGPC = C;
 export default C;
