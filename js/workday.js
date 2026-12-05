@@ -245,6 +245,8 @@ function field(it, o) {
   const lab = label ? '<label class="lbl" for="f_' + k + '">' + fmt(label) + '</label>' : '';
   if (kind === 'area') return lab + '<textarea id="f_' + k + '" data-k="' + k + '" rows="3" placeholder="' + esc(a || '') + '">' + esc(val) + '</textarea>';
   if (kind === 'time') return lab + '<div class="withbtn"><input type="time" id="f_' + k + '" data-k="' + k + '" value="' + esc(val) + '"><button class="nowb" type="button" data-now="' + k + '">Now</button></div>';
+  if (kind === 'when') { const ok = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(val);   // calendar and clock pickers; an older typed answer is kept and shown until it is replaced
+    return lab + '<div class="withbtn"><input type="datetime-local" id="f_' + k + '" data-k="' + k + '" value="' + (ok ? esc(val.slice(0, 16)) : '') + '"><button class="nowb" type="button" data-whennow="' + k + '">Now</button></div>' + (val && !ok ? '<div class="hintl">Typed earlier: ' + esc(val) + '. Pick the date and time above to replace it.</div>' : ''); }
   if (kind === 'date') return lab + '<div class="withbtn"><input type="date" id="f_' + k + '" data-k="' + k + '" value="' + esc(val) + '"><button class="nowb" type="button" data-today="' + k + '">Today</button></div>';
   if (kind === 'text' || kind === 'tel' || kind === 'num') return lab + '<input type="' + (kind === 'num' ? 'number' : kind) + '"' + (kind === 'num' ? ' inputmode="decimal" min="0" step="any"' : '') + ' id="f_' + k + '" data-k="' + k + '" value="' + esc(val) + '" placeholder="' + esc(a || '') + '">';
   if (kind === 'choice') return '<div class="lbl">' + esc(label) + '</div><div class="seg wrap" data-choice="' + k + '">' + a.map(x => '<button type="button" data-v="' + esc(x) + '"' + (val === x ? ' class="on"' : '') + '>' + esc(x) + '</button>').join('') + '</div>';
@@ -328,6 +330,7 @@ function bind(v, o, def, t, d) {
   const ch = now => changed(t, d, now), redo = () => { const y = scrollY; render(); scrollTo(0, y); };
   v.querySelectorAll('[data-k]').forEach(e => e.oninput = () => { o[e.dataset.k] = e.value; ch(); });
   v.querySelectorAll('[data-now]').forEach(b => b.onclick = () => { o[b.dataset.now] = nowT(); ch(true); redo(); });
+  v.querySelectorAll('[data-whennow]').forEach(b => b.onclick = () => { o[b.dataset.whennow] = today() + 'T' + nowT(); ch(true); redo(); });
   v.querySelectorAll('[data-today]').forEach(b => b.onclick = () => { o[b.dataset.today] = today(); ch(true); redo(); });
   v.querySelectorAll('[data-choice]').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => { const k = g.dataset.choice; o[k] = o[k] === b.dataset.v ? '' : b.dataset.v; ch(true); g.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === o[k])); }));
   v.querySelectorAll('[data-checks]').forEach(g => { const k = g.dataset.checks; o[k] = o[k] || {};
@@ -389,6 +392,7 @@ function show(it, o) {
   if (kind === 'signon') { const reg = val || []; return '</table><div class="decl">' + esc(P.DECL) + '</div>' + (reg.length ? '<table class="rot"><tr><th>Name</th><th>Tools &amp; level</th><th>Time on</th><th>Signed on (ticked by)</th><th>Time off</th><th>Injury / near miss?</th></tr>' + reg.map(r => { const pp = S.people.find(p => p.name.toLowerCase() === r.name.toLowerCase());
       return '<tr><td>' + esc(r.name) + '</td><td>' + esc(P.toolSummary(pp)) + '</td><td>' + esc(r.on || '') + '</td><td>' + (r.on ? '☑ ' + esc(r.by || '') : '☐ not signed on') + '</td><td>' + esc(r.off || '') + '</td><td class="c">' + esc(r.on ? (r.inj || 'N') : '') + '</td></tr>'; }).join('') + '</table>' : '<div class="blank">Nobody on the register</div>') +
       '<p>' + (o.all ? '☑' : '☐') + ' All volunteers accounted for at finish' + (o.all_at ? ' — ' + esc(o.all_at) : '') + '</p><table class="ro">'; }
+  if (kind === 'when') return row(label, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(val) ? esc(nice(val.slice(0, 10)) + ', ' + val.slice(11, 16)) : esc(val));
   if (kind === 'date') return row(label, val ? esc(nice(val)) : '');
   return row(label, val ? esc(val).replace(/\n/g, '<br>') : '');
 }

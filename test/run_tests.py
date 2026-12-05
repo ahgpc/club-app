@@ -38,6 +38,7 @@ def ok_role(d): return d.get('role') in ('admin', 'committee', 'monitor') and is
 def may_read(coll, who):
     if coll == 'sites': return True
     if coll in ('access', 'log', 'admin', 'seen'): return role(who) == 'admin'
+    if coll == 'invites': return role(who) == 'admin'
     if coll in ('packs', 'people', 'workdays'): return team(who)
     if coll in COMMITTEE_COLLS: return committee(who)
     return False
@@ -279,7 +280,7 @@ with sync_playwright() as p:
     DB['access']['sam@example.com'] = dict(DB['access']['sam@example.com'], initials='SM', name='Sam Member')
     old = (day - __import__('datetime').timedelta(days=20)).isoformat()
     DB['seen']['sam@example.com__' + old] = {'e': 'sam@example.com', 'd': old, 'ver': '1.6.0'}
-    DB['actions'].update({'T1': {'id': 'T1', 'text': 'a', 'owner': 'SM', 'status': 'Open', 'due': '2020-01-01'}, 'T2': {'id': 'T2', 'text': 'b', 'owner': 'SM / TR', 'status': 'Done', 'closeNote': 'x', 'lastAt': day.isoformat() + 'T00:00:00Z'},
+    DB['actions'].update({'T1': {'id': 'T1', 'text': 'a', 'owner': 'SM', 'status': 'Open', 'due': '2020-01-01', 'raised': '2026-01'}, 'T2': {'id': 'T2', 'text': 'b', 'owner': 'SM / TR', 'status': 'Done', 'closeNote': 'x', 'lastAt': day.isoformat() + 'T00:00:00Z'},
                           'T3': {'id': 'T3', 'text': 'c', 'owner': 'All', 'status': 'Open'}})
     ta = page(A, 'activity.html?as=tony@cloudbase.org.nz'); ta.wait_for_timeout(2500)
     sm = ta.evaluate("__activity.people.find(p=>p.email==='sam@example.com')"); kk = ta.evaluate("__activity.k")
@@ -287,6 +288,9 @@ with sync_playwright() as p:
     check('…shows when they were last seen, and flags a quiet member', sm and sm['last'] == old and sm['state'] == 'q' and '20 days ago' in ta.inner_text('[data-p="sam@example.com"]'))
     check('…a member who has never opened the app shows as not seen yet', ta.evaluate("__activity.people.find(p=>p.email==='robbo@example.com').state") in ('n', 'a') and 'Tony' not in ta.inner_text('[data-p="robbo@example.com"] h4'))
     check('…and the totals include shared actions', kk['open'] >= 2 and kk['overdue'] >= 1 and kk['closed30'] >= 1, str(kk))
+    R = ta.evaluate("__activity")
+    check('…on-time rate, age of open actions and the oldest open actions', R['onTime']['of'] >= 0 and any(x['id'] == 'T1' for x in R['ages']) and ta.locator('[data-age]').count() >= 1, str(R['onTime']))
+    check('…monthly updates, site packs, work-day paperwork and invitations are all listed', len(R['months']) == 6 and ta.locator('#tMonths tbody tr').count() == 6 and ta.locator('#kInv .kpi').count() == 4 and 'work-day paperwork' in ta.inner_text('#view').lower() and 'site packs' in ta.inner_text('#view').lower())
     with ta.expect_download() as dl: ta.click('#csv')
     check('…it exports to a spreadsheet file', dl.value.suggested_filename.startswith('AHGPC team activity') and 'Sam Member' in open(dl.value.path(), encoding='utf-8-sig').read())
     ta.screenshot(path=f'{OUT}/activity.png', full_page=True)
@@ -388,6 +392,9 @@ with sync_playwright() as p:
     check('SM-01 powered tools: operators offered from SM-03 with their level', w.locator('[data-op][data-n="Mark Cousens"]').count() >= 1 and w.get_attribute('[data-op][data-n="Mark Cousens"] >> nth=0', 'data-l') == 'I')
     w.click('[data-op][data-n="Mark Cousens"] >> nth=0'); w.wait_for_timeout(300)
     check('…tapping a name records the operator and level', w.evaluate("window.__wd.top() && true") and 'on' in w.get_attribute('[data-op][data-n="Mark Cousens"] >> nth=0', 'class'))
+    check('"Date and time notified" is a calendar and clock picker', w.get_attribute('#f_notify_when', 'type') == 'datetime-local')
+    w.click('[data-whennow="notify_when"]'); w.wait_for_timeout(300)
+    check('…and Now fills it in', __import__('re').match(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$', w.input_value('#f_notify_when')) is not None, w.input_value('#f_notify_when'))
     w.fill('#f_tasks', 'Cut the launch and drag the grass out'); w.click('[data-checks="cond"] label.tick >> nth=0'); w.click('[data-now="start"]'); w.wait_for_timeout(300)
     w.click('#fDone'); w.wait_for_timeout(400)
     check('cannot mark SM-01 complete without a go / no-go decision', 'PROCEED' in w.inner_text('#toast') and w.locator('#fDone').count() == 1)

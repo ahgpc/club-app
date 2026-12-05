@@ -229,7 +229,7 @@ ol.steps li { margin:6px 0; }
 .fc { flex:none; background:var(--dark); color:var(--gold); border-radius:8px; padding:6px 8px; font-size:13px; font-weight:bold; letter-spacing:.03em; white-space:nowrap; }
 .fhead { display:flex; gap:12px; align-items:center; margin:10px 0 4px; }
 .fh2 { font-size:17px; font-weight:bold; margin:22px 0 2px; padding-top:12px; border-top:1px solid var(--line); }
-.wd .form input[type=time], .wd .form input[type=date], .wd .form input[type=tel], .wd .form input[type=number], .wd input[type=date], .wd input[type=tel], .wd input[type=search] {
+.wd .form input[type=time], .wd .form input[type=datetime-local], .wd .form input[type=date], .wd .form input[type=tel], .wd .form input[type=number], .wd input[type=date], .wd input[type=tel], .wd input[type=search] {
   width:100%; min-height:50px; padding:12px; border:2px solid #cdbb92; border-radius:10px; background:#FFFBF0; font:inherit; font-size:17px; color:var(--dark); }
 .withbtn { display:flex; gap:8px; } .withbtn input { flex:1; min-width:0; }
 .nowb { flex:none; min-width:74px; min-height:50px; border-radius:10px; border:2px solid var(--dark); background:#fff; font:inherit; font-weight:bold; font-size:15px; }
