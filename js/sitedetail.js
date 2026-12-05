@@ -112,6 +112,23 @@ export function start(map, L) {
     b.onclick = () => startMove(it); el.appendChild(b); try { e.popup._updateLayout(); e.popup._updatePosition(); } catch (x) {}
   });
   C.ready.then(() => { if (C.mode !== 'local') C.watch('sites', l => { draw(l); place(l); }); });
+  // ---- find a site: type part of a name, tap a match, and the map flies there and opens its details
+  (function search() {
+    const holder = document.getElementById('map'); if (!holder || document.getElementById('siteFind')) return;
+    const box = document.createElement('div'); box.id = 'siteFind';
+    box.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);top:54px;z-index:850;width:min(360px,calc(100% - 20px));font-family:Arial,sans-serif';
+    box.innerHTML = '<input type="search" id="siteFindIn" placeholder="🔍 Find a flying site…" autocomplete="off" aria-label="Find a flying site" style="width:100%;height:42px;border-radius:21px;border:2px solid #F5A623;background:rgba(13,17,23,.94);color:#fff;font-size:16px;padding:0 16px;outline:none;box-shadow:0 2px 8px rgba(0,0,0,.5)"><div id="siteFindList" style="display:none;margin-top:4px;background:#0D1117;border:2px solid #F5A623;border-radius:12px;overflow:hidden;max-height:50vh;overflow-y:auto"></div>';
+    holder.appendChild(box); L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
+    const inp = box.querySelector('#siteFindIn'), list = box.querySelector('#siteFindList');
+    const paint = () => { const q = inp.value.trim().toLowerCase(); if (!q) { list.style.display = 'none'; return; }
+      const hits = items().filter(it => it.site.name.toLowerCase().includes(q)).sort((a, b) => (b.site.name.toLowerCase().startsWith(q) - a.site.name.toLowerCase().startsWith(q)) || a.site.name.localeCompare(b.site.name)).slice(0, 8);
+      list.innerHTML = hits.map((it, i) => '<button type="button" data-i="' + i + '" style="display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #2a2f38;color:#fff;font-size:16px;padding:11px 14px;min-height:46px;cursor:pointer"><b>' + esc(it.site.name) + '</b><span style="display:block;font-size:12px;color:#F5A623">Wind: ' + esc(it.site.wind || '—') + '</span></button>').join('') || '<div style="padding:11px 14px;color:#b9b2a2;font-size:14px">No site with that name.</div>';
+      list.style.display = 'block';
+      list.querySelectorAll('button').forEach(b => { b.onpointerdown = e => e.preventDefault(); b.onclick = () => { const it = hits[+b.dataset.i]; inp.value = ''; list.style.display = 'none'; inp.blur();
+        try { it.marker.setOpacity(1); } catch (e) {} map.setView(it.marker.getLatLng(), Math.max(map.getZoom(), 14)); setTimeout(() => it.marker.openPopup(), 400); }; }); };
+    inp.addEventListener('input', paint); inp.addEventListener('focus', paint); inp.addEventListener('blur', () => setTimeout(() => { list.style.display = 'none'; }, 250));
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { const b = list.querySelector('button'); if (b) b.click(); } });
+  })();
   window.__takeoff = { startMove, marks, get moving() { return moving; } };
   window.__siteDetail = { counts, groups, pref, MINZ };
 }

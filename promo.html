@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get the AHGPC Club App</title>
+<style>
+  * { box-sizing: border-box; } html, body { margin: 0; }
+  body { font-family: Arial, Helvetica, sans-serif; background: #0D1117; color: #fff; }
+  .wrap { display: flex; gap: 28px; align-items: center; justify-content: center; padding: 26px 22px; max-width: 1080px; margin: 0 auto; border-top: 5px solid #F5A623; border-bottom: 5px solid #F5A623; }
+  .txt { flex: 1 1 380px; min-width: 0; }
+  .new { display: inline-block; background: #B00000; color: #fff; font-weight: bold; font-size: 12px; letter-spacing: .08em; padding: 4px 10px; border-radius: 20px; text-transform: uppercase; }
+  h1 { font-size: 34px; line-height: 1.1; margin: 10px 0 8px; color: #F5A623; }
+  .sub { font-size: 17px; line-height: 1.4; margin: 0 0 14px; color: #e8e2d4; }
+  ul { list-style: none; margin: 0 0 18px; padding: 0; font-size: 16px; line-height: 1.35; }
+  li { display: flex; gap: 10px; margin: 9px 0; } li span { flex: none; width: 26px; text-align: center; }
+  li b { color: #F5A623; }
+  .go { display: inline-block; background: #F5A623; color: #0D1117; font-weight: bold; font-size: 20px; padding: 16px 26px; border-radius: 14px; text-decoration: none; box-shadow: 0 4px 0 #a86d00; }
+  .go:hover { background: #ffbe4d; }
+  .how { font-size: 13px; color: #b9b2a2; margin-top: 12px; line-height: 1.45; }
+  .phones { flex: none; display: flex; gap: 16px; }
+  .phone { width: 206px; height: 420px; border: 7px solid #2a2f38; border-radius: 28px; overflow: hidden; background: #000; position: relative; box-shadow: 0 10px 30px #000a; }
+  .phone iframe { width: 390px; height: 813px; border: 0; transform: scale(.4923); transform-origin: 0 0; pointer-events: none; }
+  .phone .cap { position: absolute; left: 0; right: 0; bottom: 0; background: #0D1117ee; color: #F5A623; font-size: 12px; font-weight: bold; text-align: center; padding: 6px 4px; }
+  @media (max-width: 860px) { .phones .phone:nth-child(2) { display: none; } }
+  @media (max-width: 620px) { .wrap { flex-direction: column; text-align: center; padding: 20px 16px; } li { text-align: left; } h1 { font-size: 28px; } .phone { width: 190px; height: 388px; } .phone iframe { transform: scale(.4513); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="txt">
+    <span class="new">New · free for every pilot</span>
+    <h1>Get the AHGPC Club App</h1>
+    <p class="sub">Every club flying site in your pocket. Works on any phone, and on the hill with no signal.</p>
+    <ul>
+      <li><span>🗺</span><div><b>Flying sites map</b> — take-offs, landings, parking, access routes, no-go areas and airspace for all 36 sites, with a wind filter</div></li>
+      <li><span>🛩</span><div><b>Live air traffic</b> — aircraft, helicopters and gliders around Auckland, and how to show up on PureTrack yourself</div></li>
+      <li><span>📋</span><div><b>Site packs and safety plans</b> — emergency card, 111 script and contacts for working bees</div></li>
+      <li><span>✅</span><div><b>Committee hub</b> — actions from the minutes, updated from your phone</div></li>
+    </ul>
+    <a class="go" href="https://ahgpc.github.io/club-app/" target="_blank" rel="noopener">Open the app →</a>
+    <div class="how">Then tap <b>Install</b> when it offers (iPhone: Share › Add to Home Screen). No app store, no sign-in needed for the map.</div>
+  </div>
+  <div class="phones" aria-hidden="true">
+    <div class="phone"><iframe src="map.html" title="Flying sites map preview" loading="lazy" tabindex="-1"></iframe><div class="cap">Flying sites map</div></div>
+    <div class="phone"><iframe src="seen.html" title="See and be seen preview" loading="lazy" tabindex="-1"></iframe><div class="cap">See and be seen</div></div>
+  </div>
+</div>
+</body>
+</html>
