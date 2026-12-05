@@ -7,6 +7,6 @@ export function ping(C) {
     if (!u || !a || C.viewAs || C.mode !== 'firebase') return;
     const d = new Date(), day = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'), key = u.email + '|' + day;
     if (localStorage.getItem('ahgpc-seen') === key) return;
-    C.put('seen', u.email + '__' + day, { e: u.email, d: day, at: d.toISOString(), ver: APP.version }).then(() => localStorage.setItem('ahgpc-seen', key), () => {});
+    C.put('seen', u.email + '__' + day, { e: u.email, d: day, at: d.toISOString(), ver: APP.version }, true).then(() => localStorage.setItem('ahgpc-seen', key), () => {});
   } catch (e) {}
 }

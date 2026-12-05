@@ -75,10 +75,11 @@ async function firebaseBackend() {
         e => console.warn('watch ' + coll, e.code || e));
     },
     // Firestore saves to the device copy at once and to the server when there is signal; we count it as saved locally.
-    async put(coll, id, data) {
+    async put(coll, id, data, quiet) {
       C._pending++; C._status();
       const p = F.setDoc(D(coll, id), { ...data, updated: new Date().toISOString(), updatedBy: (C.realUser || C.user || {}).email || '' }, { merge: true });
-      p.catch(e => { console.warn('save', e); emit('status', 'refused'); }).finally(() => { C._pending--; C._status(); });
+      p.catch(e => { console.warn('save', e); if (!quiet) emit('status', 'refused'); }).finally(() => { C._pending--; C._status(); });
+      if (quiet) return p;
       await Promise.race([p, delay(navigator.onLine ? 2500 : 50)]);
     },
     async remove(coll, id) { await F.deleteDoc(D(coll, id)); },
