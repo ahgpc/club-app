@@ -1138,7 +1138,7 @@ return maplibregl$1;
     <label><input type="checkbox" id="tog-zones"> Soaring zones (shaded areas)</label>
     <label><input type="checkbox" id="tog-coastal" checked> Coastal soaring sites</label>
     <label><input type="checkbox" id="tog-inland" checked> Inland / XC sites</label>
-    <label><input type="checkbox" id="tog-traffic"> ✈ Live Air Traffic</label>
+    <label><input type="checkbox" id="tog-traffic"> ✈ Live Air Traffic (ADS-B + FLARM) — indicative only</label>
     <div id="traffic-ts"></div>
     <div id="sd-group" style="display:none"></div>
   </div>
@@ -2686,7 +2686,8 @@ function processTrafficData(data) {
       + 'Altitude: ' + altText + '<br>'
       + 'Speed: '    + spdText + '<br>'
       + 'Heading: '  + Math.round(heading) + '°'
-      + (distText ? '<br>Distance: <b>' + distText + '</b>' : '');
+      + (distText ? '<br>Distance: <b>' + distText + '</b>' : '')
+      + '<br><span style="font-size:10px;color:#777">' + (ac.src === 'ogn' ? 'FLARM / OGN' : 'ADS-B') + (ac.age ? ' · ' + Math.round(ac.age) + ' s old' : '') + ' · indicative only</span>';
     if (trafficMarkers[id]) {
       trafficMarkers[id].setLatLng([ac.lat, ac.lon]);
       trafficMarkers[id].setIcon(icon);
@@ -2703,9 +2704,19 @@ function processTrafficData(data) {
   document.getElementById('traffic-ts').textContent =
     '↻ ' + new Date().toLocaleTimeString('en-NZ',
       { hour:'2-digit', minute:'2-digit', second:'2-digit' })
-    + ' · ' + Object.keys(seen).length + ' aircraft';
+    + ' · ' + Object.keys(seen).length + ' aircraft' + (data.flarm != null ? ' (' + data.flarm + ' on FLARM)' : '');
 }
 
+// Live traffic is a guide only: say so on the map for as long as it is switched on.
+function trafficWarn(on) {
+  var w = document.getElementById('traffic-warn');
+  if (!on) { if (w) w.remove(); return; }
+  if (w) return;
+  w = document.createElement('div'); w.id = 'traffic-warn';
+  w.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);bottom:8px;z-index:900;background:#B00000;color:#fff;border:2px solid #fff;border-radius:10px;padding:8px 12px;font:bold 12px Arial,sans-serif;line-height:1.35;text-align:center;width:min(430px,calc(100% - 150px));box-shadow:0 3px 12px rgba(0,0,0,.5)';
+  w.innerHTML = '⚠ Live traffic is indicative only. Positions can be a minute old and many aircraft, gliders and paragliders do not show. Never use it for separation — keep a lookout.';
+  document.getElementById('map').appendChild(w);
+}
 function fetchTraffic() {
   var target = 'https://api.adsb.lol/v2/lat/-36.85/lon/174.80/dist/150';
   var ts = document.getElementById('traffic-ts');
@@ -2749,11 +2760,11 @@ function fetchTraffic() {
 document.getElementById('tog-traffic').addEventListener('change', function(e) {
   var ts = document.getElementById('traffic-ts');
   if (e.target.checked) {
-    layerTraffic.addTo(map); ts.style.display = 'block';
+    layerTraffic.addTo(map); ts.style.display = 'block'; trafficWarn(true);
     fetchTraffic();
     trafficTimer = setInterval(fetchTraffic, 30000);
   } else {
-    map.removeLayer(layerTraffic); ts.style.display = 'none';
+    map.removeLayer(layerTraffic); ts.style.display = 'none'; trafficWarn(false);
     if (trafficTimer) { clearInterval(trafficTimer); trafficTimer = null; }
     layerTraffic.clearLayers(); trafficMarkers = {};
   }
