@@ -5,7 +5,7 @@ import { initPage } from './nav.js';
 import './update.js';
 initPage();
 const $ = i => document.getElementById(i), esc = H.esc, V = $('view');
-const S = { access: [], seen: [], actions: [], updates: [], workdays: [], sites: [], packs: [], invites: [], sort: 'seen' };
+const S = { access: [], seen: [], actions: [], updates: [], workdays: [], sites: [], packs: [], invites: [], visits: [], sort: 'seen' };
 let un = [], timer = null;
 const ago = d => { const n = H.daysBetween(d, H.todayIso()); return n == null ? '' : n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + ' days ago'; };
 const inits = o => String(o || '').toUpperCase().split(/[^A-Z]+/).filter(Boolean);
@@ -44,7 +44,12 @@ export function build(S, today) {
   const now = Date.now(), inv = { sent: S.invites.length, used: S.invites.filter(i => i.usedBy).length, expired: S.invites.filter(i => !i.usedBy && (i.expiresMs || 0) < now).length };
   inv.waiting = inv.sent - inv.used - inv.expired; inv.list = S.invites.filter(i => !i.usedBy).map(i => ({ name: i.name || i.forEmail || '', expired: (i.expiresMs || 0) < now, exp: i.expiresMs ? H.iso(new Date(i.expiresMs)) : '' }));
   const ot = onTime(S.actions);
-  return { ages, months, packs, days, inv, onTime: ot, avgAge: ages.length ? Math.round(ages.reduce((n, x) => n + x.days, 0) / ages.length) : null, people, weeks, first: S.seen.map(s => s.d).sort()[0] || '',
+  const PG = [['map', 'Flying sites map (app)'], ['web', 'Map on the club website'], ['home', 'App home'], ['seen', 'See and be seen'], ['workday', 'Site packs & work days'], ['committee', 'Committee hub'], ['builder', 'Site plan builder']];
+  const vis = (from, aud) => S.visits.filter(v => v.id >= from && v.id <= today).reduce((n, v) => n + Object.keys(v).filter(k => k.startsWith(aud + '_')).reduce((m, k) => m + (+v[k] || 0), 0), 0);
+  const vpage = (from, key) => S.visits.filter(v => v.id >= from && v.id <= today).reduce((n, v) => n + (+v['pub_' + key] || 0) + (+v['team_' + key] || 0), 0);
+  const vdays = []; for (let k = 13; k >= 0; k--) { const d = since(k), v = S.visits.find(x => x.id === d) || {}; vdays.push({ d, pub: Object.keys(v).filter(x => x.startsWith('pub_')).reduce((n, x) => n + (+v[x] || 0), 0), team: Object.keys(v).filter(x => x.startsWith('team_')).reduce((n, x) => n + (+v[x] || 0), 0) }); }
+  const visits = { pub7: vis(since(6), 'pub'), pub30: vis(since(29), 'pub'), team30: vis(since(29), 'team'), days: vdays, pages: PG.map(([k, n]) => ({ k, n, d30: vpage(since(29), k) })), first: S.visits.map(v => v.id).sort()[0] || '' };
+  return { visits, ages, months, packs, days, inv, onTime: ot, avgAge: ages.length ? Math.round(ages.reduce((n, x) => n + x.days, 0) / ages.length) : null, people, weeks, first: S.seen.map(s => s.d).sort()[0] || '',
     k: { team: people.length, seen7: people.filter(p => p.last && p.last >= since(7)).length, seen30: people.filter(p => p.last && p.last >= d30).length, never: people.filter(p => !p.last).length,
       open: openAll.length, overdue: openAll.filter(x => H.overdue(x, today)).length, closed30: S.actions.filter(x => !H.isOpen(x) && closedDay(x) >= d30).length,
       updPct: openAll.length ? Math.round(100 * openAll.filter(x => S.updates.some(u => u.a === x.id && u.m === month)).length / openAll.length) : null,
@@ -73,6 +78,10 @@ function draw() {
       (com(p) ? '<div class="m"><span>Actions assigned: <b>' + p.assigned + '</b></span><span>Open: <b>' + p.open + '</b></span><span' + (p.overdue ? ' class="od"' : '') + '>Overdue: <b>' + p.overdue + '</b></span><span>Closed out: <b>' + p.closed + '</b> (' + p.closed90 + ' in the last 90 days)</span>' + (p.onTimeOf ? '<span>On time: <b>' + pct(p.onTimeOk, p.onTimeOf) + '</b> (' + p.onTimeOk + ' of ' + p.onTimeOf + ')</span>' : '') +
         (p.open ? '<span>Updated this month: <b>' + p.updMonth + ' of ' + p.open + '</b></span>' : '') + (p.lastUpd ? '<span>Last update: ' + esc(ago(p.lastUpd)) + '</span>' : '') + (p.initials ? '' : '<span class="od">No initials set, so actions can’t be matched</span>') + '</div>' : '') +
       '<div class="m"><span>Work days started: <b>' + p.wdStarted + '</b></span><span>Work days signed on: <b>' + p.wdOn + '</b></span><span>Site plans / packs last changed by them: <b>' + p.edits + '</b></span></div></div>').join('') +
+    '<h3 class="sec">Visits (anonymous)</h3><p class="muted">One count per page per browser per day; no names or details. ' + (R.visits.first ? 'Counting since ' + esc(H.fmtDate(R.visits.first)) + '.' : 'Counting starts from version 1.8.0.') + '</p>' +
+    '<div class="kpis" id="kVis">' + kp(R.visits.pub7, 'public visits, last 7 days') + kp(R.visits.pub30, 'public visits, last 30 days') + kp(R.visits.team30, 'team visits, last 30 days') + '</div>' +
+    (() => { const mx = Math.max(1, ...R.visits.days.map(x => x.pub + x.team)); return '<div class="wk" id="vDays">' + R.visits.days.map(x => '<div><b>' + (x.pub + x.team) + '</b><i style="height:' + Math.round(70 * (x.pub + x.team) / mx) + '%;background:linear-gradient(var(--dark) ' + Math.round(100 * x.team / Math.max(1, x.pub + x.team)) + '%,var(--gold) 0)"></i>' + esc(H.fmtShort(x.d).split(' ')[0]) + '</div>').join('') + '</div><p class="muted">Gold: public · dark: team. Last 14 days.</p>'; })() +
+    '<div style="overflow-x:auto"><table class="acc" id="tVis"><thead><tr><th>Page</th><th>Visits, last 30 days</th></tr></thead><tbody>' + R.visits.pages.map(p => '<tr><td>' + esc(p.n) + '</td><td>' + p.d30 + '</td></tr>').join('') + '</tbody></table></div>' +
     '<h3 class="sec">Oldest open actions</h3>' + (R.ages.length ? R.ages.slice(0, 5).map(x => '<div class="pc" data-age="' + esc(x.id) + '"><h4><span class="r">' + esc(x.id) + '</span> ' + esc(String(x.text).slice(0, 140)) + '</h4><div class="m"><span>Open for <b>' + x.days + ' days</b></span><span>👤 ' + esc(x.owner || 'nobody') + '</span>' + (x.due ? '<span' + (x.due.slice(0, 10) < today ? ' class="od"' : '') + '>Due ' + esc(H.fmtShort(x.due)) + '</span>' : '<span>No due date</span>') + '</div></div>').join('') : '<p class="muted">No open actions.</p>') +
     '<h3 class="sec">Monthly updates before each meeting</h3><div style="overflow-x:auto"><table class="acc" id="tMonths"><thead><tr><th>Month</th><th>Actions updated</th><th>People who updated</th></tr></thead><tbody>' + R.months.map(m => '<tr><td>' + esc(H.mShort(m.m)) + '</td><td>' + m.actions + '</td><td>' + m.people + '</td></tr>').join('') + '</tbody></table></div>' +
     '<h3 class="sec">Site packs</h3>' + (R.packs.length ? '<div style="overflow-x:auto"><table class="acc" id="tPacks"><thead><tr><th>Site</th><th>Filled in</th><th>Last changed</th><th>Work days</th></tr></thead><tbody>' + R.packs.map(p => '<tr><td>' + esc(p.name) + '</td><td>' + p.filled + ' of ' + p.of + ' (' + pct(p.filled, p.of) + ')</td><td>' + (p.updated ? esc(ago(p.updated)) + '<br><span class="muted">' + esc(p.by) + '</span>' : '–') + '</td><td>' + p.days + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="muted">No site packs yet.</p>') +
@@ -89,7 +98,7 @@ function draw() {
 const later = () => { clearTimeout(timer); timer = setTimeout(draw, 80); };
 function start() {
   un.forEach(u => u && u()); un = [];
-  if (C.isAdmin()) ['access', 'seen', 'actions', 'updates', 'workdays', 'sites', 'packs', 'invites'].forEach(c => un.push(C.watch(c, l => { S[c] = l; later(); })));
+  if (C.isAdmin()) ['access', 'seen', 'actions', 'updates', 'workdays', 'sites', 'packs', 'invites', 'visits'].forEach(c => un.push(C.watch(c, l => { S[c] = l; later(); })));
   draw();
 }
 C.on('access', start);

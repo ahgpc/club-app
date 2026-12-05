@@ -75,6 +75,7 @@
 <footer class="hubfoot"><a href="index.html">Club app home</a> · PureTrack is an independent service; the club does not run it.</footer>
 <script type="module">
 import { initPage } from './js/nav.js'; initPage();
+import './js/cloud.js';
 import './js/update.js';
 const d = document.getElementById('ptEmbed');
 d.addEventListener('toggle', () => { const f = document.getElementById('ptframe'); if (d.open && !f.src) f.src = 'https://puretrack.io/?l=-36.85,174.76&z=8.5&settings=showWelcomeScreen:false'; });

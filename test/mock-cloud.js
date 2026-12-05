@@ -57,6 +57,7 @@ window.__goOnline = async () => { window.__offline = false; while (outbox.length
 C.ready = (async () => { if (email) { const r = await api('GET', 'access/' + encodeURIComponent(email)); C.access = r.ok ? await r.json() : null; } VA.apply(C); C._authKnown = true; emit('auth', C.user); return C; })();
 // like the real one: notice when an administrator changes this person's access
 if (email) setInterval(async () => { try { const r = await api('GET', 'access/' + encodeURIComponent(email)); const a = r.ok ? await r.json() : null; if (JSON.stringify(a) !== JSON.stringify(C.realAccess)) { C.user = C.realUser; C.access = a; VA.apply(C); emit('access', C.access); } } catch (e) {} }, 700);
-C.ready.then(() => ping(C));
+C.count = () => { window.__counted = 1; };
+C.ready.then(() => { ping(C); C.count(); });
 window.AHGPC = C;
 export default C;

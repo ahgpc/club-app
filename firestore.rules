@@ -140,6 +140,15 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
     // "last seen": one small note per person per day (date and app version). Each person writes only their own; administrators read them.
+    // anonymous visit tally (visits/{NZ date}): anyone may add exactly one to one counter; administrators read it
+    function vkeys() { return ['pub_home', 'pub_map', 'pub_web', 'pub_seen', 'pub_workday', 'pub_committee', 'pub_builder', 'team_home', 'team_map', 'team_web', 'team_seen', 'team_workday', 'team_committee', 'team_builder']; }
+    function plusOne(d, o) { return (!('pub_home' in d.diff(o).affectedKeys()) || d['pub_home'] == o.get('pub_home', 0) + 1) && (!('pub_map' in d.diff(o).affectedKeys()) || d['pub_map'] == o.get('pub_map', 0) + 1) && (!('pub_web' in d.diff(o).affectedKeys()) || d['pub_web'] == o.get('pub_web', 0) + 1) && (!('pub_seen' in d.diff(o).affectedKeys()) || d['pub_seen'] == o.get('pub_seen', 0) + 1) && (!('pub_workday' in d.diff(o).affectedKeys()) || d['pub_workday'] == o.get('pub_workday', 0) + 1) && (!('pub_committee' in d.diff(o).affectedKeys()) || d['pub_committee'] == o.get('pub_committee', 0) + 1) && (!('pub_builder' in d.diff(o).affectedKeys()) || d['pub_builder'] == o.get('pub_builder', 0) + 1) && (!('team_home' in d.diff(o).affectedKeys()) || d['team_home'] == o.get('team_home', 0) + 1) && (!('team_map' in d.diff(o).affectedKeys()) || d['team_map'] == o.get('team_map', 0) + 1) && (!('team_web' in d.diff(o).affectedKeys()) || d['team_web'] == o.get('team_web', 0) + 1) && (!('team_seen' in d.diff(o).affectedKeys()) || d['team_seen'] == o.get('team_seen', 0) + 1) && (!('team_workday' in d.diff(o).affectedKeys()) || d['team_workday'] == o.get('team_workday', 0) + 1) && (!('team_committee' in d.diff(o).affectedKeys()) || d['team_committee'] == o.get('team_committee', 0) + 1) && (!('team_builder' in d.diff(o).affectedKeys()) || d['team_builder'] == o.get('team_builder', 0) + 1); }
+    match /visits/{day} {
+      allow read: if isAdmin();
+      allow create: if day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && request.resource.data.keys().hasOnly(vkeys()) && request.resource.data.keys().size() == 1 && request.resource.data.values().hasOnly([1]);
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(vkeys()) && request.resource.data.diff(resource.data).affectedKeys().size() == 1
+        && plusOne(request.resource.data, resource.data);
+    }
     match /seen/{id} {
       allow read, delete: if isAdmin();
       allow create, update: if hasAcc() && request.resource.data.e == me()

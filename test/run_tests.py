@@ -16,7 +16,7 @@ TYPES = {'.html': 'text/html', '.js': 'application/javascript', '.mjs': 'applica
          '.pdf': 'application/pdf', '.webmanifest': 'application/manifest+json'}
 
 DB = {'access': {'tony@cloudbase.org.nz': {'role': 'admin', 'sites': []}, 'robbo@example.com': {'role': 'monitor', 'sites': ['te-arai-point']},
-                 'sam@example.com': {'role': 'committee', 'sites': []}}, 'sites': {}, 'packs': {}, 'people': {}, 'workdays': {}, 'admin': {}, 'invites': {}, 'seen': {},
+                 'sam@example.com': {'role': 'committee', 'sites': []}}, 'sites': {}, 'packs': {}, 'people': {}, 'workdays': {}, 'admin': {}, 'invites': {}, 'seen': {}, 'visits': {},
       'actions': {}, 'updates': {}, 'roster': {}, 'hub': {}, 'decisions': {}, 'further': {}, 'incidents': {}, 'notes': {}, 'log': {}}
 STAT = ['Open', 'In progress', 'Blocked', 'Done', 'Closed']
 COMMITTEE_COLLS = ('actions', 'updates', 'roster', 'hub', 'decisions', 'further', 'incidents', 'notes')
@@ -39,6 +39,7 @@ def may_read(coll, who):
     if coll == 'sites': return True
     if coll in ('access', 'log', 'admin', 'seen'): return role(who) == 'admin'
     if coll == 'invites': return role(who) == 'admin'
+    if coll == 'visits': return role(who) == 'admin'
     if coll in ('packs', 'people', 'workdays'): return team(who)
     if coll in COMMITTEE_COLLS: return committee(who)
     return False
@@ -282,7 +283,11 @@ with sync_playwright() as p:
     DB['seen']['sam@example.com__' + old] = {'e': 'sam@example.com', 'd': old, 'ver': '1.6.0'}
     DB['actions'].update({'T1': {'id': 'T1', 'text': 'a', 'owner': 'SM', 'status': 'Open', 'due': '2020-01-01', 'raised': '2026-01'}, 'T2': {'id': 'T2', 'text': 'b', 'owner': 'SM / TR', 'status': 'Done', 'closeNote': 'x', 'lastAt': day.isoformat() + 'T00:00:00Z'},
                           'T3': {'id': 'T3', 'text': 'c', 'owner': 'All', 'status': 'Open'}})
+    DB['visits'][day.isoformat()] = {'pub_map': 5, 'pub_web': 3, 'team_home': 2}
     ta = page(A, 'activity.html?as=tony@cloudbase.org.nz'); ta.wait_for_timeout(2500)
+    V2 = ta.evaluate("__activity.visits")
+    check('anonymous visits: public and team counts by page are shown to administrators', V2['pub7'] == 8 and V2['team30'] == 2 and ta.locator('#tVis tbody tr').count() == 7 and '5' in ta.inner_text('#tVis tbody tr >> nth=0'), str(V2)[:200])
+    check('…and every page counts a visit', ta.evaluate("window.__counted === 1"))
     sm = ta.evaluate("__activity.people.find(p=>p.email==='sam@example.com')"); kk = ta.evaluate("__activity.k")
     check('team activity counts each person’s actions: assigned, open, overdue and closed out', sm and (sm['assigned'], sm['open'], sm['overdue'], sm['closed'], sm['closed90']) == (2, 1, 1, 1, 1), str(sm))
     check('…shows when they were last seen, and flags a quiet member', sm and sm['last'] == old and sm['state'] == 'q' and '20 days ago' in ta.inner_text('[data-p="sam@example.com"]'))

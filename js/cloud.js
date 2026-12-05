@@ -9,7 +9,7 @@ const lower = s => String(s || '').trim().toLowerCase();
 export const siteId = name => lower(name).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'site';
 const listeners = { auth: [], status: [], access: [] };
 import * as VA from './viewas.js';
-import { ping } from './ping.js';
+import { ping, pageKey, nzDay } from './ping.js';
 const emit = (ev, v) => (listeners[ev] || []).forEach(f => { try { f(v); } catch (e) { console.error(e); } });
 const delay = ms => new Promise(r => setTimeout(r, ms));
 const mode = firebaseConfig && firebaseConfig.apiKey ? 'firebase' : 'local';
@@ -83,6 +83,11 @@ async function firebaseBackend() {
       await Promise.race([p, delay(navigator.onLine ? 2500 : 50)]);
     },
     async remove(coll, id) { await F.deleteDoc(D(coll, id)); },
+    count() {
+      try { const p = pageKey(); if (!p || C.viewAs) return; const k = (C.isTeam() ? 'team_' : 'pub_') + p, sk = 'ahgpc-v-' + nzDay() + '-' + k;
+        if (sessionStorage.getItem(sk)) return; sessionStorage.setItem(sk, 1);
+        F.setDoc(D('visits', nzDay()), { [k]: F.increment(1) }, { merge: true }).catch(() => {}); } catch (e) {}
+    },
     // several changes that must all happen or none: [{coll, id, data, merge?:true, del?:true, stamp?:true}]
     // Resolves 'saved' when the club's server has accepted them, 'queued' when there is no signal yet
     // (they are kept on this device and sent later). Throws if the server refuses them.
@@ -145,6 +150,6 @@ function localBackend() {
 
 C.ready = (mode === 'firebase' ? firebaseBackend() : Promise.resolve(localBackend()))
   .catch(e => { console.error('cloud', e); C.mode = 'local'; localBackend(); })
-  .then(() => { emit('auth', C.user); C._status(); ping(C); C.on('access', () => ping(C)); return C; });
+  .then(() => { emit('auth', C.user); C._status(); ping(C); if (C.count) C.count(); C.on('access', () => ping(C)); return C; });
 window.AHGPC = C;
 export default C;
