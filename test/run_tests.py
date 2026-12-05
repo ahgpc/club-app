@@ -228,7 +228,7 @@ with sync_playwright() as p:
     check('monitor cannot change another site', 'whangaparaoa-tiri-channel' not in DB['sites'] or 'Not my site' not in DB['sites']['whangaparaoa-tiri-channel'].get('markup', ''))
     check('…it is View only for them, with the tools locked', 'View only' in r.inner_text('#mtop .cloudchip') and r.evaluate("document.body.classList.contains('readonly') && getComputedStyle(document.getElementById('tools')).pointerEvents === 'none'"), r.inner_text('#mtop .cloudchip'))
     check('…and nothing they try is kept, even on their own phone', r.evaluate("(()=>{ const k='ahgpc-siteplan:Whangaparaoa – Tiri Channel'; return !(localStorage.getItem(k)||'').includes('Not my site'); })()"))
-    check('not signed in: the builder is view only too', n.evaluate("document.body.classList.contains('readonly')") and a.evaluate("!document.body.classList.contains('readonly')"))
+    check('not signed in: the builder is closed, with links to the map, site packs and safety plans', n.is_visible('#teamGate') and n.locator('#teamGate a[href="map.html"]').count() == 1 and a.locator('#teamGate').count() == 0 and r.locator('#teamGate').count() == 0)
     a.evaluate("addPeople([{name:'Mark Cousens',phone:'021641641'}]); personByName('Mark Cousens').lv.ts02='I'; savePeople();"); a.wait_for_timeout(2500)
     check('people list reaches the cloud', 'mark-cousens' in DB['people'] and DB['people']['mark-cousens'].get('lv', {}).get('ts02') == 'I')
     r.wait_for_timeout(1500)

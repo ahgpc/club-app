@@ -143,6 +143,21 @@ const sel = $('site'); if (sel) sel.addEventListener('change', () => setTimeout(
 const cloudOn = () => { W.CLOUD_SYNC = C.mode !== 'local'; if (W.seedNote && W.state && W.state.site) W.seedNote(); };
 cloudOn(); paintChip();
 await C.ready;
+// The Site plan builder is for Site Monitors, the committee and administrators. Everyone else gets the flying sites map
+// and the safety plans; site packs are read in Site packs & work days once signed in.
+function gate() {
+  let g = $('teamGate'); const shut = C.mode !== 'local' && !C.isTeam();
+  if (!shut) { if (g) g.remove(); document.documentElement.style.overflow = ''; return; }
+  if (!g) { g = document.createElement('div'); g.id = 'teamGate'; document.body.appendChild(g); }
+  g.style.cssText = 'position:fixed;inset:0;z-index:99990;background:#F6F3EC;overflow:auto;font-family:Arial,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px 24px';
+  document.documentElement.style.overflow = 'hidden';
+  const b = (h, t, gold) => '<a href="' + h + '" style="display:flex;align-items:center;justify-content:center;min-height:56px;margin:10px 0;border-radius:14px;font-weight:bold;font-size:18px;text-decoration:none;' + (gold ? 'background:#F5A623;color:#0D1117' : 'background:#fff;color:#0D1117;border:2px solid #0D1117') + '">' + t + '</a>';
+  g.innerHTML = '<div style="max-width:520px;margin:0 auto;text-align:center"><img src="icon-192.png" alt="" style="width:84px;height:84px;border-radius:50%;background:#fff;margin:20px 0 6px"><h1 style="font-size:24px;margin:6px 0">Site plan builder</h1>' +
+    '<p style="font-size:16px;line-height:1.5;color:#333">' + (C.user ? 'You’re signed in as <b>' + C.user.email.replace(/[<>&]/g, '') + '</b>, but the Site plan builder is only for Site Monitors and the committee. Ask a club administrator if you should have access.' :
+      'The Site plan builder is for Site Monitors and the committee. Sign in on the home screen if that’s you.') + '</p>' +
+    b('index.html', C.user ? '‹ Back to the club app' : 'Sign in on the home screen', true) + b('map.html', '🗺 Flying sites map') + b('workday.html', '📋 Site packs, work days &amp; safety plans') + '</div>';
+}
+gate(); C.on('auth', gate); C.on('access', gate);
 cloudOn(); paintChip();
 if (C.mode !== 'local') {
   let unP = null, unK = null;

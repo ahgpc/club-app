@@ -27,7 +27,7 @@
       <span class="ic">🗺</span>
       <span class="tt"><h2>Flying sites map</h2><p>Every club site, wind filter, airspace and live traffic. Works with no signal once maps are saved.</p></span><span class="go">›</span>
     </a>
-    <a class="tile" href="maintenance.html">
+    <a class="tile" href="maintenance.html" id="builderTile">
       <span class="ic">🛠</span>
       <span class="tt"><h2>Site plan builder</h2><p>Draw site plans, write the site pack details and make the PDF pack.</p></span><span class="go">›</span>
     </a>
@@ -153,6 +153,8 @@ function renderTop() {
   else if (u && !C.access) { n.style.display = 'block'; n.innerHTML = '<b>Signed in as ' + esc(u.email) + '.</b> You can view everything. To change a site, ask a club administrator to add you as a Site Monitor.'; }
   else n.style.display = 'none';
   $('adminBox').style.display = C.isAdmin() ? 'block' : 'none';
+  // the Site plan builder is for Site Monitors, the committee and administrators only
+  $('builderTile').style.display = (C.mode === 'local' || C.isTeam()) ? '' : 'none';
 }
 $('acct').onclick = async () => {
   if (!C.user) { $('signMsg').textContent = ''; open('signSheet'); return; }
