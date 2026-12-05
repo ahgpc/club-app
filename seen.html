@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>See and be seen · AHGPC</title>
+<meta name="theme-color" content="#0D1117">
+<meta name="description" content="How AHGPC pilots show up on PureTrack and see other traffic.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+<style>
+  .step { display:flex; gap:12px; margin:10px 0; font-size:16px; line-height:1.45; } .step b.n { flex:none; width:30px; height:30px; border-radius:50%; background:var(--dark); color:var(--gold); display:flex; align-items:center; justify-content:center; font-size:15px; }
+  .warnbox { background:#fff; border:3px solid var(--red); border-radius:14px; padding:12px 14px; font-size:16px; line-height:1.45; margin:12px 0; }
+  .warnbox b.h { display:block; color:var(--red); font-size:13px; letter-spacing:.07em; text-transform:uppercase; margin-bottom:4px; }
+  #ptframe { width:100%; height:min(60vh,420px); border:1px solid var(--line); border-radius:12px; background:#ddd; }
+  details.pk p { margin:0 0 8px; }
+</style>
+</head>
+<body class="hub wd">
+<header class="top">
+  <a class="backbtn" href="index.html" data-back>‹ Back</a>
+  <div class="grow"><div class="club">AHGPC Flight safety</div><h1>See and be seen</h1></div>
+</header>
+<main id="view">
+  <p class="lead">Pilots in the club use different instruments and apps, so we can’t all see each other. <b>PureTrack</b> is the one place they meet: planes, helicopters, gliders, hang gliders and paragliders on one map. The club asks every pilot to show up on it, every flight.</p>
+
+  <div class="warnbox"><b class="h">⚠ A guide, not a guarantee</b>Live tracking needs cell coverage and a charged phone, positions can be a minute old, and many aircraft do not show at all. It never replaces a lookout, a radio call or the site rules.</div>
+
+  <h3 class="sec">1 · Be seen — pick the one that suits you</h3>
+
+  <details class="pk" open><summary>📱 Just my phone (simplest)</summary><div class="pkb">
+    <div class="step"><b class="n">1</b><span>Install the <b>PureTrack</b> app and make a free account.</span></div>
+    <div class="step"><b class="n">2</b><span>Set your name as the map label and your aircraft type (paraglider or hang glider).</span></div>
+    <div class="step"><b class="n">3</b><span>Before you launch, start tracking in the app. Leave it running in your pocket. Allow location “all the time” so it keeps going with the screen off.</span></div>
+    <div class="step"><b class="n">4</b><span>Stop tracking when you have landed and packed up.</span></div>
+    <a class="big gold" href="https://puretrack.io/" target="_blank" rel="noopener">Get PureTrack (puretrack.io)</a>
+    <a class="big line" href="https://apps.apple.com/us/app/puretrack-gps-tracker/id6443511612" target="_blank" rel="noopener">iPhone: PureTrack on the App Store</a>
+  </div></details>
+
+  <details class="pk"><summary>🧭 I fly with XCTrack or FlySkyHy</summary><div class="pkb">
+    <p>Your flight app can feed PureTrack through XContest, so you only run one app.</p>
+    <div class="step"><b class="n">1</b><span>Make an account at xcontest.org and register for the current season.</span></div>
+    <div class="step"><b class="n">2</b><span>Turn on <b>XContest livetracking</b> in XCTrack or FlySkyHy.</span></div>
+    <div class="step"><b class="n">3</b><span>Join the PureTrack XContest group using the “Join now” link on PureTrack’s page below.</span></div>
+    <p class="muted">You then appear on PureTrack under your name, updated about once a minute.</p>
+    <a class="big line" href="https://puretrack.io/help/xcontest" target="_blank" rel="noopener">PureTrack: XContest &amp; XCTrack set-up</a>
+  </div></details>
+
+  <details class="pk"><summary>📡 I carry a tracker or instrument (FLARM, Oudie, inReach, SPOT…)</summary><div class="pkb">
+    <p>Instruments that transmit FLARM or FANET (such as an Oudie) already show on PureTrack through the glider network, wherever a ground receiver can hear them. Register the device in your PureTrack account so it shows your name. Satellite trackers (inReach, SPOT) are added the same way and work without cell coverage.</p>
+    <a class="big line" href="https://puretrack.io/trackers" target="_blank" rel="noopener">PureTrack: supported trackers</a>
+    <a class="big line" href="https://puretrack.io/help" target="_blank" rel="noopener">PureTrack: set-up help for each device</a>
+  </div></details>
+
+  <details class="pk"><summary>❓ I use another app (Gaggle and others)</summary><div class="pkb">
+    <p>Keep using it for what it does well, such as flight logging or traffic warnings. Check on PureTrack whether your flights show there. If they don’t, run the PureTrack app alongside it so other pilots can see you.</p>
+  </div></details>
+
+  <h3 class="sec">2 · See others</h3>
+  <a class="big gold" id="ptOpen" href="https://puretrack.io/?l=-36.85,174.76&z=9" target="_blank" rel="noopener">🛩 Open PureTrack around Auckland</a>
+  <div class="hintl">Opens in the PureTrack app if you have it. On the club’s flying sites map, each take-off also has a PureTrack button for that site.</div>
+  <a class="big line" href="map.html">🗺 Club flying sites map (with a live traffic layer)</a>
+  <details class="pk" id="ptEmbed"><summary>Show PureTrack here</summary><div class="pkb"><iframe id="ptframe" title="PureTrack" loading="lazy"></iframe><p class="muted" style="margin-top:6px">“Locate me” does not work in this small view. Use the button above for the full map.</p></div></details>
+
+  <h3 class="sec">Good habits</h3>
+  <div class="card" style="font-size:16px;line-height:1.5">
+    <b>Check before you launch</b> — look at PureTrack for traffic along the coast or ridge you are about to fly.<br>
+    <b>Start tracking on the ground</b> — it is easy to forget once you are clipped in.<br>
+    <b>Low along the coast?</b> Aircraft and helicopters fly there too. Seeing one 5–10 km out gives you time to move or land.<br>
+    <b>Battery</b> — tracking uses power. Start with a full phone on long flights.
+  </div>
+</main>
+<footer class="hubfoot"><a href="index.html">Club app home</a> · PureTrack is an independent service; the club does not run it.</footer>
+<script type="module">
+import { initPage } from './js/nav.js'; initPage();
+import './js/update.js';
+const d = document.getElementById('ptEmbed');
+d.addEventListener('toggle', () => { const f = document.getElementById('ptframe'); if (d.open && !f.src) f.src = 'https://puretrack.io/?l=-36.85,174.76&z=8.5&settings=showWelcomeScreen:false'; });
+</script>
+</body>
+</html>

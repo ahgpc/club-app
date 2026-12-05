@@ -143,7 +143,7 @@ with sync_playwright() as p:
     for phone in (False, True):
         c = ctx(phone); tag = 'phone' if phone else 'laptop'
         pg = page(c, '')
-        check(f'home loads ({tag})', pg.locator('.tile').count() == 6 and not pg._errs, pg._errs)
+        check(f'home loads ({tag})', pg.locator('.tile').count() == 7 and not pg._errs, pg._errs)
         pg.wait_for_timeout(900)
         check(f'install pop-up comes up on opening ({tag})', pg.is_visible('#instSheet') and ('home screen' in pg.inner_text('#instSheet') or 'Install' in pg.inner_text('#instSheet')), pg.inner_text('#instSheet')[:120] if pg.is_visible('#instSheet') else 'not shown')
         pg.screenshot(path=f'{OUT}/install-{tag}.png')
@@ -164,7 +164,7 @@ with sync_playwright() as p:
         check(f'…without the install pop-up nagging again ({tag})', not pg.is_visible('#instSheet'))
         pg.click('a.tile[href="map.html"]'); pg.wait_for_timeout(1500)
         pg.go_back(); pg.wait_for_timeout(1200)
-        check(f'phone Back on the map also returns home ({tag})', (pg.url.rstrip('/').endswith('app.test') or pg.url.endswith('index.html')) and pg.locator('.tile').count() == 6, pg.url)
+        check(f'phone Back on the map also returns home ({tag})', (pg.url.rstrip('/').endswith('app.test') or pg.url.endswith('index.html')) and pg.locator('.tile').count() == 7, pg.url)
         pd = page(c, 'map.html'); pd.wait_for_timeout(1200); pd.go_back(); pd.wait_for_timeout(1200)
         check(f'map opened directly: Back goes to the home screen, not out of the app ({tag})', pd.url.rstrip('/').endswith('app.test') or pd.url.endswith('index.html'), pd.url)
         pd.close()
@@ -601,7 +601,7 @@ with sync_playwright() as p:
     check('committee tile goes straight to My actions', 'committee.html' in hp.url and hp.is_visible('.progress'))
     check('committee hub has a big Back button', hp.is_visible('header [data-back]') and hp.evaluate("document.querySelector('header [data-back]').getBoundingClientRect().height") >= 44)
     hp.click('header [data-back]'); hp.wait_for_timeout(1200)
-    check('…which returns to the home screen', hp.locator('.tile').count() == 6, hp.url)
+    check('…which returns to the home screen', hp.locator('.tile').count() == 7, hp.url)
 
     # ---- people who are not on the committee
     M = ctx(phone=True, mock=True)
