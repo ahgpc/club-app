@@ -294,7 +294,7 @@ function signonHTML(o, k) {
     '<div class="card" style="margin-top:10px"><label class="lbl" for="regName" style="margin-top:0">Add a person</label><div class="withbtn"><input type="text" id="regName" list="regList" placeholder="Name" autocomplete="off"><button class="nowb" type="button" id="regAdd">Add</button></div><datalist id="regList">' + known.map(n => '<option value="' + esc(n) + '">').join('') + '</datalist>' +
       '<label class="tick" style="margin-top:10px"><input type="checkbox" id="regAfter"' + (S.regAfter ? ' checked' : '') + '><span><b>Recording after the day</b> — people I add attended and have gone home (signed on and off)</span></label></div>' +
     (reg.some(r => r.on && !r.off) ? '<button class="big dark" type="button" id="regOffAll">Sign everyone off</button>' : '') +
-    '<label class="tick" style="margin-top:14px"><input type="checkbox" id="regAll"' + (o.all ? ' checked' : '') + '><span><b>All volunteers accounted for at finish</b>' + (o.all_at ? ' — ' + esc(o.all_at) : '') + '</span></label></div>';
+    '<label class="tick" style="margin-top:14px"><input type="checkbox" id="regAll"' + (o.all ? ' checked' : '') + '><span><b>All volunteers accounted for at finish</b></span></label>' + (o.all ? '<label class="lbl" for="regAllAt">Finish time</label><div class="withbtn"><input type="time" id="regAllAt" value="' + (/^\d\d:\d\d$/.test(o.all_at || '') ? esc(o.all_at) : '') + '"><button class="nowb" type="button" id="regAllNow">Now</button></div><div class="hintl">Set to the time you ticked it. Change it if you are recording this later.</div>' : '') + '</div>';
 }
 function vForm(t, v) {
   const d = dayOf(t.id); if (!d) { v.innerHTML = backBtn() + '<div class="empty">That work day is no longer here.</div>'; wireUp(v); return; }
@@ -382,6 +382,7 @@ function bind(v, o, def, t, d) {
     rg.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { delete o[k][+b.dataset.undo].off; ch(true); redo(); });
     rg.querySelectorAll('[data-inj]').forEach(g => g.querySelectorAll('button').forEach(b => b.onclick = () => { o[k][+g.dataset.inj].inj = b.dataset.v; ch(true); redo(); if (b.dataset.v === 'Y') toast('Record it on an SM-04 incident report from the work day screen.', 5000); }));
     rg.querySelectorAll('[data-regdel]').forEach(b => b.onclick = () => { const r = o[k][+b.dataset.regdel]; if (r.on && S.regDel !== r.name) { S.regDel = r.name; toast(esc(r.name) + ' is signed on. Tap ✕ again to take them off the register.', 5000); return; } S.regDel = ''; o[k].splice(+b.dataset.regdel, 1); ch(true); redo(); });
+    if ($('regAllAt')) { $('regAllAt').oninput = e => { o.all_at = e.target.value; ch(); }; $('regAllNow').onclick = () => { o.all_at = nowT(); ch(true); redo(); }; }
     $('regAll').onchange = e => { o.all = e.target.checked; o.all_at = e.target.checked ? nowT() : ''; if (e.target.checked && o[k].some(r => r.on && !r.off)) toast('Some people are still signed on — sign them off too.', 5000); ch(true); redo(); };
   }
   $('fDone').onclick = () => {
