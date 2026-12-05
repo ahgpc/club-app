@@ -2713,7 +2713,10 @@ function fetchTraffic() {
 
   // Each attempt: { url, parse } — parse(response) returns a Promise<data>
   var attempts = [
-    // 1. Direct (works when file is hosted on a web server)
+    // 1. The club's own relay (Apps Script "AHGPC live traffic relay", president@ account): adsb.fi, then adsb.lol, shared 15-second cache
+    { url: 'https://script.google.com/macros/s/AKfycbybJct1LRdsyTQvXOpLz-tLCoyi5pfV7W8l7ifWDBbFOJbDm4gToqEhPAXPKH75AMsg0g/exec',
+      parse: function(r) { return r.json().then(function(d) { if (!d.ac || (d.error && !d.ac.length)) throw new Error('relay'); return d; }); } },
+    // 2. Direct (only works if the feed allows web pages to read it)
     { url: target,
       parse: function(r) { return r.json(); } },
     // 2. allorigins /get — returns { contents: "...", status:{} }
@@ -2732,7 +2735,7 @@ function fetchTraffic() {
 
   (function tryNext(i) {
     if (i >= attempts.length) {
-      ts.textContent = '⚠ Live traffic unavailable from local file — host online for full functionality';
+      ts.textContent = navigator.onLine ? '⚠ Live traffic not available right now — try again shortly' : '⚠ Live traffic needs an internet connection';
       return;
     }
     var a = attempts[i];
